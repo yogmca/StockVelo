@@ -1,0 +1,33 @@
+{
+  "name": "vs_workspace_stockvelo",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yogmca/StockVelo.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/yogmca/StockVelo/issues"
+  },
+  "homepage": "https://github.com/yogmca/StockVelo#readme",
+  "devDependencies": {
+    "expo": "^58.1.1",
+    "react-dom": "^19.3.1",
+    "react-native": "^0.88.1"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~58.0.18",
+    "axios": "^1.22.0",
+    "otplib": "^13.6.0",
+    "react-dom": "19.3.0",
+    "react-native-web": "^0.21.4"
+  }
+}

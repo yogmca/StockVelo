@@ -1,0 +1,4 @@
+- ALWAYS use Cline's built-in file editing tools (`replace_in_file` or `write_to_file`) to apply changes directly to the workspace files.
+- Before editing a file, read its current contents using `read_file` to ensure exact search-and-replace matching.
+- Make targeted, incremental edits rather than rewriting entire large files unless creating a new file.
+Use code with caution.
