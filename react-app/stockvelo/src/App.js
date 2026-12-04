@@ -79,8 +79,9 @@ function useWebSocket(url, isLive, onTick) {
 }
 
 function App() {
-  const [tab, setTab] = useState('home'); // 'home' | 'watchlist' | 'trade' | 'positions' | 'strategy' | 'history'
-  const [tradingMode, setTradingMode] = useState('PAPER'); // 'PAPER' | 'LIVE'
+  const [tab, setTab] = useState('home');
+  const [tradingMode, setTradingMode] = useState('PAPER');
+  const [productType, setProductType] = useState('DELIVERY');
   const [instruments, setInstruments] = useState(initialInstruments);
   const [orders, setOrders] = useState([]);
   const [isLive, setIsLive] = useState(false);
@@ -93,7 +94,7 @@ function App() {
   const scrollContainerRef = useRef(null);
   const sentinelRef = useRef(null);
 
-  // NSE Scrip Master Autocomplete State
+  // NSE Scrip Master Autocomplete State (Home, Watchlist & Trade)
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -104,7 +105,6 @@ function App() {
   const [selectedToken, setSelectedToken] = useState('3045');
   const [tradeQty, setTradeQty] = useState(1);
   const [orderType, setOrderType] = useState('MARKET');
-  const [productType, setProductType] = useState('INTRADAY');
   const [limitPrice, setLimitPrice] = useState('');
 
   // Automated Strategy Engine State
@@ -241,7 +241,9 @@ function App() {
       setInstruments(updated);
       syncWatchlistWithBackend(updated);
     }
-    if (item.tradable !== false) setSelectedToken(item.token);
+    if (item.tradable !== false) {
+      setSelectedToken(item.token);
+    }
     setSearchQuery('');
     setSearchResults([]);
     setShowDropdown(false);
@@ -305,7 +307,7 @@ function App() {
     side,
     quantity = 1,
     type = 'MARKET',
-    product = 'INTRADAY',
+    product = productType,
     price = 0,
     isAuto = false,
   }) => {
@@ -357,7 +359,7 @@ function App() {
     } finally {
       if (!isAuto) setSubmitting(false);
     }
-  }, [instrumentByToken, tradingMode, getStockPrice, appendAlgoLog]);
+  }, [instrumentByToken, tradingMode, productType, getStockPrice, appendAlgoLog]);
 
   const positions = useMemo(() => {
     const map = {};
@@ -619,6 +621,102 @@ function App() {
     [instruments, visibleCount]
   );
 
+  const renderSearchAutocomplete = (placeholderText) => (
+    <div style={{ position: 'relative', marginBottom: 14 }}>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input
+          type="text"
+          value={searchQuery}
+          onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
+          onBlur={() => setTimeout(() => setShowDropdown(false), 180)}
+          onChange={e => setSearchQuery(e.target.value)}
+          onKeyDown={e => {
+            if (!showDropdown || searchResults.length === 0) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHighlightIndex(i => (i + 1) % searchResults.length);
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHighlightIndex(i => (i - 1 + searchResults.length) % searchResults.length);
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              addSearchedInstrument(searchResults[highlightIndex]);
+            } else if (e.key === 'Escape') {
+              setShowDropdown(false);
+            }
+          }}
+          placeholder={placeholderText}
+          style={{ width: '100%', padding: 9, borderRadius: 6, border: '1px solid #bbb', boxSizing: 'border-box' }}
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setSearchResults([]);
+              setShowDropdown(false);
+            }}
+            style={{ padding: '0 12px', cursor: 'pointer' }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      {searching && <small style={{ color: '#666' }}>Searching NSE catalog...</small>}
+
+      {showDropdown && searchResults.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            zIndex: 30,
+            background: '#fff',
+            border: '1px solid #ccc',
+            borderRadius: 6,
+            maxHeight: 260,
+            overflowY: 'auto',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.12)',
+          }}
+        >
+          {searchResults.map((item, idx) => {
+            const alreadyAdded = instrumentByToken.has(item.token);
+            const isHighlighted = idx === highlightIndex;
+            return (
+              <div
+                key={item.token}
+                onMouseEnter={() => setHighlightIndex(idx)}
+                onMouseDown={() => addSearchedInstrument(item)}
+                style={{
+                  padding: '9px 12px',
+                  borderBottom: '1px solid #eee',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  background: isHighlighted ? '#eef6ff' : '#fff',
+                }}
+              >
+                <span>
+                  <strong>{item.symbol}</strong> <small style={{ color: '#666' }}>({item.tradingSymbol})</small> — {item.name}
+                </span>
+                <span style={{ color: alreadyAdded ? '#1d4ed8' : '#0f766e', fontWeight: 600, fontSize: 12 }}>
+                  {tab === 'trade'
+                    ? `Select for Trade (${item.token})`
+                    : alreadyAdded
+                    ? '✓ In List'
+                    : `+ Add & Subscribe (${item.token})`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   const tabs = [
     { id: 'home', label: 'Home' },
     { id: 'watchlist', label: 'Watchlist' },
@@ -632,7 +730,7 @@ function App() {
     <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto', fontFamily: 'sans-serif', textAlign: 'left' }}>
       <h1 style={{ marginTop: 0 }}>StockVelo Trading System</h1>
 
-      {/* Feed Controls & Paper/Live Switch */}
+      {/* Feed Controls, Product Type & Paper/Live Switch */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 15 }}>
         <button onClick={startMarketFeed} disabled={isLive} style={{ cursor: 'pointer' }}>
           Start Live Feed
@@ -641,8 +739,30 @@ function App() {
           Stop Live Feed
         </button>
 
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <strong>Mode:</strong>
+        <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <strong>Product:</strong>
+          <button
+            onClick={() => setProductType('DELIVERY')}
+            style={{
+              background: productType === 'DELIVERY' ? '#1d4ed8' : '#e5e7eb',
+              color: productType === 'DELIVERY' ? '#fff' : '#111',
+              border: 'none', padding: '6px 10px', borderRadius: 4, cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            DELIVERY
+          </button>
+          <button
+            onClick={() => setProductType('INTRADAY')}
+            style={{
+              background: productType === 'INTRADAY' ? '#7c3aed' : '#e5e7eb',
+              color: productType === 'INTRADAY' ? '#fff' : '#111',
+              border: 'none', padding: '6px 10px', borderRadius: 4, cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            INTRADAY
+          </button>
+
+          <strong style={{ marginLeft: 6 }}>Mode:</strong>
           <button
             onClick={() => setTradingMode('PAPER')}
             style={{
@@ -738,99 +858,10 @@ function App() {
         )}
 
         {/* Global NSE Scrip Master Autocomplete Search Bar (Home & Watchlist) */}
-        {(tab === 'home' || tab === 'watchlist') && (
-          <div style={{ position: 'relative', marginBottom: 14 }}>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                type="text"
-                value={searchQuery}
-                onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
-                onBlur={() => setTimeout(() => setShowDropdown(false), 180)}
-                onChange={e => setSearchQuery(e.target.value)}
-                onKeyDown={e => {
-                  if (!showDropdown || searchResults.length === 0) return;
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    setHighlightIndex(i => (i + 1) % searchResults.length);
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    setHighlightIndex(i => (i - 1 + searchResults.length) % searchResults.length);
-                  } else if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addSearchedInstrument(searchResults[highlightIndex]);
-                  } else if (e.key === 'Escape') {
-                    setShowDropdown(false);
-                  }
-                }}
-                placeholder="🔍 Type to autocomplete NSE stocks (e.g., WIPRO, ZOMATO, TATAPOWER, BAJFINANCE)..."
-                style={{ width: '100%', padding: 9, borderRadius: 6, border: '1px solid #bbb', boxSizing: 'border-box' }}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSearchResults([]);
-                    setShowDropdown(false);
-                  }}
-                  style={{ padding: '0 12px', cursor: 'pointer' }}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
+        {(tab === 'home' || tab === 'watchlist') &&
+          renderSearchAutocomplete('🔍 Type to autocomplete NSE stocks (e.g., WIPRO, ZOMATO, TATAPOWER, BAJFINANCE)...')}
 
-            {searching && <small style={{ color: '#666' }}>Searching NSE catalog...</small>}
-
-            {showDropdown && searchResults.length > 0 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  zIndex: 30,
-                  background: '#fff',
-                  border: '1px solid #ccc',
-                  borderRadius: 6,
-                  maxHeight: 260,
-                  overflowY: 'auto',
-                  boxShadow: '0 6px 16px rgba(0,0,0,0.12)',
-                }}
-              >
-                {searchResults.map((item, idx) => {
-                  const alreadyAdded = instrumentByToken.has(item.token);
-                  const isHighlighted = idx === highlightIndex;
-                  return (
-                    <div
-                      key={item.token}
-                      onMouseEnter={() => setHighlightIndex(idx)}
-                      onMouseDown={() => addSearchedInstrument(item)}
-                      style={{
-                        padding: '9px 12px',
-                        borderBottom: '1px solid #eee',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        background: isHighlighted ? '#eef6ff' : '#fff',
-                      }}
-                    >
-                      <span>
-                        <strong>{item.symbol}</strong> <small style={{ color: '#666' }}>({item.tradingSymbol})</small> — {item.name}
-                      </span>
-                      <span style={{ color: alreadyAdded ? '#666' : '#0f766e', fontWeight: 600, fontSize: 12 }}>
-                        {alreadyAdded ? '✓ In List' : `+ Add & Subscribe (${item.token})`}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 1. HOME TAB: Earlier Single-Row Layout + Red/Green Order Pressure Line + Dynamic Scroller */}
+        {/* 1. HOME TAB */}
         {tab === 'home' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -877,7 +908,6 @@ function App() {
                       borderBottom: '1px solid #eee',
                     }}
                   >
-                    {/* Single Horizontal Row: Symbol (Token): ₹Price +Change (%)   [Buy 1] [Sell 1] */}
                     <div
                       style={{
                         display: 'flex',
@@ -919,14 +949,12 @@ function App() {
                       )}
                     </div>
 
-                    {/* Earlier Intraday Parameters Line: O | H | L | VWAP | Vol | Updated */}
                     <div style={{ marginTop: 6, fontSize: 12, color: '#555' }}>
                       O: ₹{openVal.toFixed(2)} | H: ₹{highVal.toFixed(2)} | L: ₹{lowVal.toFixed(2)} |{' '}
                       VWAP: ₹{vwapVal.toFixed(2)} | Vol: {volVal.toLocaleString('en-IN')}
                       {tick?.timestamp ? ` | Updated: ${tick.timestamp}` : ''}
                     </div>
 
-                    {/* Earlier Red / Green Buy-Sell Order Pressure Line */}
                     {inst.tradable && (
                       <div style={{ marginTop: 6 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
@@ -1008,12 +1036,19 @@ function App() {
           </div>
         )}
 
-        {/* 3. TRADE TAB */}
+        {/* 3. TRADE TAB WITH AUTOCOMPLETE SEARCH */}
         {tab === 'trade' && (
           <div>
-            <h3>{tradingMode} Order Ticket</h3>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 15 }}>
-              <select value={selectedToken} onChange={e => setSelectedToken(e.target.value)}>
+            <h3 style={{ marginTop: 0 }}>{tradingMode} Order Ticket ({productType})</h3>
+
+            {renderSearchAutocomplete('🔍 Search & select any NSE stock to trade (e.g., WIPRO, ZOMATO, TATAPOWER, BAJFINANCE)...')}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+              <select
+                value={selectedToken}
+                onChange={e => setSelectedToken(e.target.value)}
+                style={{ padding: 6 }}
+              >
                 {instruments.filter(i => i.tradable).map(i => (
                   <option key={i.token} value={i.token}>
                     {i.symbol} (₹{getStockPrice(i.token).toFixed(2)})
@@ -1021,14 +1056,14 @@ function App() {
                 ))}
               </select>
 
-              <select value={orderType} onChange={e => setOrderType(e.target.value)}>
+              <select value={orderType} onChange={e => setOrderType(e.target.value)} style={{ padding: 6 }}>
                 <option value="MARKET">MARKET</option>
                 <option value="LIMIT">LIMIT</option>
               </select>
 
-              <select value={productType} onChange={e => setProductType(e.target.value)}>
-                <option value="INTRADAY">INTRADAY</option>
+              <select value={productType} onChange={e => setProductType(e.target.value)} style={{ padding: 6 }}>
                 <option value="DELIVERY">DELIVERY</option>
+                <option value="INTRADAY">INTRADAY</option>
               </select>
 
               <input
@@ -1037,7 +1072,7 @@ function App() {
                 value={tradeQty}
                 onChange={e => setTradeQty(Number(e.target.value))}
                 placeholder="Qty"
-                style={{ width: 70 }}
+                style={{ width: 70, padding: 6 }}
               />
 
               {orderType === 'LIMIT' && (
@@ -1047,7 +1082,7 @@ function App() {
                   value={limitPrice}
                   onChange={e => setLimitPrice(e.target.value)}
                   placeholder="Limit Price"
-                  style={{ width: 100 }}
+                  style={{ width: 100, padding: 6 }}
                 />
               )}
 
@@ -1061,6 +1096,7 @@ function App() {
                   product: productType,
                   price: limitPrice,
                 })}
+                style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '7px 14px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
               >
                 Buy ({tradingMode})
               </button>
@@ -1075,6 +1111,7 @@ function App() {
                   product: productType,
                   price: limitPrice,
                 })}
+                style={{ background: '#c62828', color: '#fff', border: 'none', padding: '7px 14px', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
               >
                 Sell ({tradingMode})
               </button>
@@ -1195,7 +1232,7 @@ function App() {
               <div>
                 <h3 style={{ margin: 0 }}>Automated Profit-Target & Trailing-Stop Strategy</h3>
                 <small style={{ color: '#555' }}>
-                  Executes automatically on live ticks in <strong>{tradingMode}</strong> mode.
+                  Executes automatically on live ticks in <strong>{tradingMode}</strong> ({productType}) mode.
                 </small>
               </div>
 
@@ -1205,7 +1242,7 @@ function App() {
                   setAlgoEnabled(next);
                   appendAlgoLog(
                     next
-                      ? `🚀 Auto Strategy STARTED (${tradingMode} mode) monitoring ${algoConfig.selectedTokens.length} stocks`
+                      ? `🚀 Auto Strategy STARTED (${tradingMode} / ${productType}) monitoring ${algoConfig.selectedTokens.length} stocks`
                       : '🛑 Auto Strategy STOPPED',
                     'INFO'
                   );
