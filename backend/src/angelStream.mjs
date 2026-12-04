@@ -211,6 +211,22 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
     });
   }
 
+    function setWatchlist(newTokens, mode = 2, exchangeType = 1) {
+    const cleaned = [...new Set(newTokens.map(t => String(t).trim()).filter(Boolean))];
+    const toUnsubscribe = watchlistTokens.filter(t => !cleaned.includes(t));
+    const toSubscribe = cleaned.filter(t => !watchlistTokens.includes(t));
+
+    if (toUnsubscribe.length > 0) subscribeTokens(toUnsubscribe, 0, mode, exchangeType);
+    if (toSubscribe.length > 0) subscribeTokens(toSubscribe, 1, mode, exchangeType);
+
+    watchlistTokens = cleaned;
+    return watchlistTokens;
+  }
+
+  function stopAutoReconnect() {
+    isManuallyClosed = true;
+    clearTimeout(reconnectTimer);
+  }
   await connect();
 
   // Controller object returned to index.js

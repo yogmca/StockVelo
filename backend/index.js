@@ -170,6 +170,17 @@ app.get('/api/market-feed/status', (req, res) => {
     status: marketFeedRunning ? 'running' : 'stopped'
   });
 });
+app.post('/api/market-feed/watchlist', (req, res) => {
+  const { tokens } = req.body;
+  if (!Array.isArray(tokens)) {
+    return res.status(400).json({ success: false, message: 'tokens array required' });
+  }
+  if (!marketWs || typeof marketWs.setWatchlist !== 'function') {
+    return res.status(400).json({ success: false, message: 'Market feed is not running' });
+  }
+  const activeTokens = marketWs.setWatchlist(tokens);
+  res.json({ success: true, watchlist: activeTokens });
+});
 
 // Frontend WebSocket endpoint for receiving live ticks
 httpserver.on('upgrade', (request, socket, head) => {
