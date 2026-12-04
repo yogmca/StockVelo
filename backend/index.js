@@ -4,9 +4,13 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bodyParser = require('body-parser');
+const http = require('http');
+const { WebSocketServer, WebSocket } = require('ws');
 const { startMarketFeedServer } = require('./src/angelStream.mjs');
 
 const app = express();
+const httpserver = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true });
 
 app.use(cors());
 app.use(bodyParser.json());
@@ -97,13 +101,12 @@ app.post('/api/trades', async (req, res) => {
     const total = quantity * price;
     const trade = new Trade({ userId, stockId, type, quantity, price, total });
     await trade.save();
-    
-    // Update stock price
-    await Stock.findByIdAndUpdate(stockId, { 
-      price, 
-      lastUpdated: new Date() 
+
+    await Stock.findByIdAndUpdate(stockId, {
+      price,
+      lastUpdated: new Date()
     });
-    
+
     res.status(201).json({ success: true, trade });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -124,19 +127,40 @@ app.get('/api/trades/:userId', async (req, res) => {
 
 // ===== Live Market Feed WebSocket Endpoints =====
 
-// Start the market feed WebSocket server
 let marketWs = null;
+let marketFeedRunning = false;
 
-app.get('/api/market-feed/start', (req, res) => {
+// Start the market feed WebSocket server
+app.get('/api/market-feed/start', async (req, res) => {
   try {
+    if (marketWs && marketFeedRunning) {
+      return res.json({ success: true, message: 'Market feed already running' });
+    }
+
     console.log('Starting market feed WebSocket server...');
-    marketWs = startMarketFeedServer(
-      (tick) => console.log('🔔 Received tick:', tick),
-      (tick) => console.log('📡 Broadcast tick:', tick)
+    marketWs = await startMarketFeedServer(
+      (tick) => console.log('🔔 Received tick:', tick.token, tick.ltp),
+      (tick) => {
+        const message = JSON.stringify(tick);
+        wss.clients.forEach((client) => {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(message);
+          }
+        });
+      }
     );
+
+    wss.clients.forEach((client) => {
+      if (client.readyState === WebSocket.OPEN && marketWs?.acceptClient) {
+        marketWs.acceptClient(client);
+      }
+    });
+
+    marketFeedRunning = true;
     res.json({ success: true, message: 'Market feed WebSocket started' });
   } catch (error) {
     console.error('❌ Failed to start market feed:', error.message);
+    marketFeedRunning = false;
     res.status(500).json({ success: false, message: error.message });
   }
 });
@@ -146,52 +170,43 @@ app.get('/api/market-feed/stop', (req, res) => {
   if (marketWs) {
     marketWs.close();
     marketWs = null;
+    marketFeedRunning = false;
     res.json({ success: true, message: 'Market feed WebSocket stopped' });
   } else {
+    marketFeedRunning = false;
     res.json({ success: true, message: 'Market feed not running' });
   }
 });
 
 // Get market feed status
 app.get('/api/market-feed/status', (req, res) => {
-  if (marketWs && marketWs.readyState === WebSocket.OPEN) {
-    res.json({ success: true, status: 'running' });
-  } else {
-    res.json({ success: true, status: 'stopped' });
-  }
+  res.json({
+    success: true,
+    status: marketFeedRunning ? 'running' : 'stopped'
+  });
 });
 
 // Frontend WebSocket endpoint for receiving live ticks
-const http = require('http');
-const httpserver = http.createServer(app);
-const { Server: WebSocketServer } = require('ws');
-const wss = new WebSocketServer({ noServer: true });
-
 httpserver.on('upgrade', (request, socket, head) => {
-  const url = require('url').parse(request.url).pathname;
-  if (url === '/api/market-feed/wsocket') {
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      ws.on('error', console.error);
-      ws.on('open', () => {
-        console.log('Frontend client connected via WebSocket upgrade');
-      });
-      ws.on('close', () => {
-        console.log('Frontend client disconnected');
+  const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
+
+  if (pathname === '/api/market-feed/wsocket') {
+    wss.handleUpgrade(request, socket, head, (clientWs) => {
+      console.log('✅ Frontend client connected via WebSocket upgrade');
+
+      if (marketWs && typeof marketWs.acceptClient === 'function') {
+        marketWs.acceptClient(clientWs);
+      }
+
+      clientWs.on('error', console.error);
+      clientWs.on('close', () => {
+        console.log('🔌 Frontend client disconnected');
       });
     });
   } else {
     socket.destroy();
   }
 });
-
-wss.broadcast = (data) => {
-  const message = typeof data === 'object' ? JSON.stringify(data) : data;
-  wss.clients.forEach((client) => {
-    if (client.readyState === ws.OPEN) {
-      client.send(message);
-    }
-  });
-};
 
 httpserver.listen(PORT, () => {
   console.log('🚀 Server running on port ' + PORT);

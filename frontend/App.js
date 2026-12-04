@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 
 // ============ CONFIGURATION ============
@@ -17,6 +17,10 @@ let tab = 'home';
 const [watchlist, setWatchlist] = useState(['AAPL', 'MSFT']);
 const [trades, setTrades] = useState([]);
 const [livePrices, setLivePrices] = useState({});
+const [wsConnected, setWsConnected] = useState(false);
+
+// WebSocket ref for proper cleanup and reconnection
+const socketRef = useRef(null);
 
 useEffect(() => {
   // 1. Login to get feed token
