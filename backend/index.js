@@ -4,11 +4,14 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bodyParser = require('body-parser');
+const { startMarketFeedServer } = require('./src/angelStream.mjs');
 
 const app = express();
 
 app.use(cors());
 app.use(bodyParser.json());
+
+const PORT = process.env.PORT || 8080;
 
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
@@ -119,9 +122,78 @@ app.get('/api/trades/:userId', async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 5000;
+// ===== Live Market Feed WebSocket Endpoints =====
 
-app.listen(PORT, () => {
+// Start the market feed WebSocket server
+let marketWs = null;
+
+app.get('/api/market-feed/start', (req, res) => {
+  try {
+    console.log('Starting market feed WebSocket server...');
+    marketWs = startMarketFeedServer(
+      (tick) => console.log('🔔 Received tick:', tick),
+      (tick) => console.log('📡 Broadcast tick:', tick)
+    );
+    res.json({ success: true, message: 'Market feed WebSocket started' });
+  } catch (error) {
+    console.error('❌ Failed to start market feed:', error.message);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Stop the market feed WebSocket
+app.get('/api/market-feed/stop', (req, res) => {
+  if (marketWs) {
+    marketWs.close();
+    marketWs = null;
+    res.json({ success: true, message: 'Market feed WebSocket stopped' });
+  } else {
+    res.json({ success: true, message: 'Market feed not running' });
+  }
+});
+
+// Get market feed status
+app.get('/api/market-feed/status', (req, res) => {
+  if (marketWs && marketWs.readyState === WebSocket.OPEN) {
+    res.json({ success: true, status: 'running' });
+  } else {
+    res.json({ success: true, status: 'stopped' });
+  }
+});
+
+// Frontend WebSocket endpoint for receiving live ticks
+const http = require('http');
+const httpserver = http.createServer(app);
+const { Server: WebSocketServer } = require('ws');
+const wss = new WebSocketServer({ noServer: true });
+
+httpserver.on('upgrade', (request, socket, head) => {
+  const url = require('url').parse(request.url).pathname;
+  if (url === '/api/market-feed/wsocket') {
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('error', console.error);
+      ws.on('open', () => {
+        console.log('Frontend client connected via WebSocket upgrade');
+      });
+      ws.on('close', () => {
+        console.log('Frontend client disconnected');
+      });
+    });
+  } else {
+    socket.destroy();
+  }
+});
+
+wss.broadcast = (data) => {
+  const message = typeof data === 'object' ? JSON.stringify(data) : data;
+  wss.clients.forEach((client) => {
+    if (client.readyState === ws.OPEN) {
+      client.send(message);
+    }
+  });
+};
+
+httpserver.listen(PORT, () => {
   console.log('🚀 Server running on port ' + PORT);
   console.log('📡 API available at http://localhost:' + PORT);
   console.log('🗄️  MongoDB connected');

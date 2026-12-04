@@ -180,3 +180,99 @@ export async function startMarketFeed(onTickCallback) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   startMarketFeed();
 }
+
+// 5. Server mode: Start market feed with WebSocket client broadcasting
+export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
+  const session = await getAngelSession();
+  const wsUrl = 'wss://smartapisocket.angelone.in/smart-stream';
+
+  const ws = new WebSocket(wsUrl, {
+    headers: {
+      Authorization: `Bearer ${session.jwtToken}`,
+      'x-api-key': process.env.ANGEL_API_KEY,
+      'x-client-code': process.env.ANGEL_CLIENT_ID,
+      'x-feed-token': session.feedToken,
+    },
+  });
+
+  let heartbeatTimer = null;
+  const connectedClients = new Set();
+
+  // Broadcast tick to all connected frontend WebSocket clients
+  const broadcastTick = (tick) => {
+    const message = JSON.stringify(tick);
+    connectedClients.forEach((client) => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(message);
+      }
+    });
+    if (broadcastCallback) broadcastCallback(tick);
+  };
+
+  ws.on('open', () => {
+    console.log('Connected to SmartAPI WebSocket v2 (Server Mode)');
+
+    heartbeatTimer = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send('ping');
+      }
+    }, 25000);
+
+    // Subscribe to NSE Cash instruments
+    const subscribePayload = {
+      correlationID: 'stockvelo_feed_1',
+      action: 1,
+      params: {
+        mode: 2,
+        tokenList: [
+          {
+            exchangeType: 1,
+            tokens: ['99926000', '3045', '2885'],
+          },
+        ],
+      },
+    };
+
+    ws.send(JSON.stringify(subscribePayload));
+  });
+
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) {
+      const text = data.toString();
+      if (text !== 'pong') console.log('Control message:', text);
+      return;
+    }
+
+    const parsed = parseBinaryTick(data);
+    if (parsed) {
+      if (onTickCallback) onTickCallback(parsed);
+      broadcastTick(parsed);
+    }
+  });
+
+  ws.on('close', (code, reason) => {
+    clearInterval(heartbeatTimer);
+    console.log(`WebSocket closed (${code}): ${reason.toString()}`);
+    connectedClients.clear();
+  });
+
+  ws.on('error', (err) => {
+    console.error('WebSocket error:', err.message);
+  });
+
+  // Accept a client WebSocket connection for receiving broadcasts
+  ws.acceptClient = (clientWs) => {
+    connectedClients.add(clientWs);
+    console.log(`Client connected. Total clients: ${connectedClients.size}`);
+
+    clientWs.on('close', () => {
+      connectedClients.delete(clientWs);
+      console.log(`Client disconnected. Total clients: ${connectedClients.size}`);
+    });
+  };
+
+  // Broadcast method for external use
+  ws.broadcast = broadcastTick;
+
+  return ws;
+}

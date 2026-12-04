@@ -2,9 +2,8 @@ import React, { useState, useEffect } from 'react';
 import './App.css';
 
 // ============ CONFIGURATION ============
-const API_KEY = 'FLbKANLJ';  // Your SmartAPI API Key
-const CLIENT_CODE = 'YOUR_CLIENT_CODE';  // From Angel One console
-const USER_ID = 'YOUR_USER_ID';  // Your Angel One user ID
+// Backend server URL (running locally or on deployed server)
+const BACKEND_URL = 'http://localhost:8080';
 // =======================================
 
 const stocks = [
