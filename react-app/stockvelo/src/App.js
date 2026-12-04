@@ -17,6 +17,7 @@ const initialInstruments = [
 ];
 
 const API_BASE = 'http://localhost:4000';
+const PAGE_SIZE = 5; // Number of items loaded per scroll batch
 
 function useWebSocket(url, isLive, onTick) {
   const [isConnected, setIsConnected] = useState(false);
@@ -78,13 +79,19 @@ function useWebSocket(url, isLive, onTick) {
 }
 
 function App() {
-  const [tab, setTab] = useState('home');
+  const [tab, setTab] = useState('home'); // 'home' | 'watchlist' | 'trade' | 'positions' | 'history'
   const [tradingMode, setTradingMode] = useState('PAPER'); // 'PAPER' | 'LIVE'
   const [instruments, setInstruments] = useState(initialInstruments);
   const [orders, setOrders] = useState([]);
   const [isLive, setIsLive] = useState(false);
   const [liveTicks, setLiveTicks] = useState({});
   const [submitting, setSubmitting] = useState(false);
+
+  // Dynamic Scroller State (renders in chunks as user scrolls down)
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const scrollContainerRef = useRef(null);
+  const sentinelRef = useRef(null);
 
   // NSE Scrip Master Autocomplete State
   const [searchQuery, setSearchQuery] = useState('');
@@ -105,6 +112,39 @@ function App() {
     [instruments]
   );
 
+  // Reset scroller chunk size when switching between home/watchlist
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [tab]);
+
+  // IntersectionObserver for smooth dynamic loading inside the scroller
+  useEffect(() => {
+    if (tab !== 'home' && tab !== 'watchlist') return;
+    const container = scrollContainerRef.current;
+    const sentinel = sentinelRef.current;
+    if (!container || !sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first.isIntersecting && visibleCount < instruments.length && !isLoadingMore) {
+          setIsLoadingMore(true);
+          setTimeout(() => {
+            setVisibleCount(prev => Math.min(prev + PAGE_SIZE, instruments.length));
+            setIsLoadingMore(false);
+          }, 180);
+        }
+      },
+      { root: container, threshold: 0.1 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [tab, visibleCount, instruments.length, isLoadingMore]);
+
   // Load persisted orders whenever tradingMode switches
   const fetchOrders = useCallback(async (mode) => {
     try {
@@ -120,7 +160,7 @@ function App() {
     fetchOrders(tradingMode);
   }, [tradingMode, fetchOrders]);
 
-  // Instant Debounced Autocomplete Search (Triggers on 1+ characters)
+  // Instant Debounced Autocomplete Search
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) {
@@ -273,13 +313,25 @@ function App() {
     }
   };
 
+  const squareOffAll = async () => {
+    if (openPositions.length === 0) return;
+    if (!window.confirm(`Square off all ${openPositions.length} open ${tradingMode} positions?`)) return;
+    for (const pos of openPositions) {
+      await executeOrder({
+        token: pos.token,
+        side: pos.netQty > 0 ? 'SELL' : 'BUY',
+        quantity: Math.abs(pos.netQty),
+      });
+    }
+  };
+
   const clearPaperOrders = async () => {
     if (!window.confirm('Clear all Paper Trading orders and reset positions?')) return;
     await fetch(`${API_BASE}/api/orders/paper`, { method: 'DELETE' });
     setOrders([]);
   };
 
-  // Compute Net Open Positions & Real-Time Unrealized P&L
+  // Compute Net Open & Closed Positions + Realized & Unrealized P&L
   const positions = useMemo(() => {
     const map = {};
     [...orders].reverse().forEach(o => {
@@ -327,24 +379,48 @@ function App() {
           : pos.netQty < 0
           ? (pos.avgPrice - ltp) * Math.abs(pos.netQty)
           : 0;
+      const investedValue = Math.abs(pos.netQty) * pos.avgPrice;
+      const currentValue = Math.abs(pos.netQty) * ltp;
       return {
         ...pos,
         ltp,
+        investedValue,
+        currentValue,
         unrealizedPnL,
         totalPnL: pos.realizedPnL + unrealizedPnL,
       };
     });
   }, [orders, getStockPrice]);
 
-  const totalPnL = useMemo(
-    () => positions.reduce((sum, p) => sum + p.totalPnL, 0),
+  const totalRealizedPnL = useMemo(
+    () => positions.reduce((sum, p) => sum + p.realizedPnL, 0),
     [positions]
   );
+
+  const totalUnrealizedPnL = useMemo(
+    () => positions.reduce((sum, p) => sum + p.unrealizedPnL, 0),
+    [positions]
+  );
+
+  const totalPnL = totalRealizedPnL + totalUnrealizedPnL;
 
   const openPositions = useMemo(
     () => positions.filter(p => p.netQty !== 0),
     [positions]
   );
+
+  const visibleInstruments = useMemo(
+    () => instruments.slice(0, visibleCount),
+    [instruments, visibleCount]
+  );
+
+  const tabs = [
+    { id: 'home', label: 'Home' },
+    { id: 'watchlist', label: 'Watchlist' },
+    { id: 'trade', label: 'Trade' },
+    { id: 'positions', label: `Positions (${openPositions.length})` },
+    { id: 'history', label: 'History' },
+  ];
 
   return (
     <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto', fontFamily: 'sans-serif' }}>
@@ -384,16 +460,26 @@ function App() {
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      {['home', 'watchlist', 'trade', 'history'].map(t => (
-        <button
-          key={t}
-          onClick={() => setTab(t)}
-          style={{ marginRight: 10, cursor: 'pointer', textTransform: 'capitalize' }}
-        >
-          {tab === t ? `${t} ✓` : t}
-        </button>
-      ))}
+      {/* Navigation Tabs (Including Restored Positions Tab) */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {tabs.map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            style={{
+              cursor: 'pointer',
+              padding: '6px 12px',
+              fontWeight: tab === t.id ? 700 : 400,
+              background: tab === t.id ? '#1f2937' : '#fff',
+              color: tab === t.id ? '#fff' : '#111',
+              border: '1px solid #ccc',
+              borderRadius: 4,
+            }}
+          >
+            {tab === t.id ? `${t.label} ✓` : t.label}
+          </button>
+        ))}
+      </div>
 
       <div style={{ marginTop: 20, padding: 15, background: '#f5f6f8', borderRadius: 6 }}>
         {/* Status & Total P&L Bar */}
@@ -413,9 +499,20 @@ function App() {
         {wsError && <p style={{ color: 'red' }}>{wsError}</p>}
 
         {/* Active Holdings Summary Strip */}
-        {openPositions.length > 0 && (
-          <div style={{ marginBottom: 14, padding: 10, background: '#eef6ff', borderRadius: 6, border: '1px solid #b6d4fe' }}>
-            <strong>Active {tradingMode} Holdings:</strong>
+        {openPositions.length > 0 && tab !== 'positions' && (
+          <div
+            onClick={() => setTab('positions')}
+            title="Click to open Positions tab"
+            style={{
+              marginBottom: 14,
+              padding: 10,
+              background: '#eef6ff',
+              borderRadius: 6,
+              border: '1px solid #b6d4fe',
+              cursor: 'pointer',
+            }}
+          >
+            <strong>Active {tradingMode} Positions ({openPositions.length}):</strong>
             {openPositions.map(pos => (
               <span key={pos.token} style={{ marginLeft: 12 }}>
                 {pos.symbol}: <strong>{pos.netQty} qty</strong> @ ₹{pos.avgPrice.toFixed(2)} (
@@ -520,103 +617,157 @@ function App() {
           </div>
         )}
 
-        {/* HOME TAB */}
+        {/* HOME TAB WITH DYNAMIC LAZY SCROLLER */}
         {tab === 'home' && (
           <div>
-            <h3>NSE Market Dashboard ({instruments.length} Instruments)</h3>
-            {instruments.map(inst => {
-              const tick = liveTicks[inst.token];
-              const price = getStockPrice(inst.token);
-              const change = tick?.change ?? 0;
-              const pctChange = tick?.pctChange ?? 0;
-              const isPos = change >= 0;
-              const totalBook = (tick?.totalBuyQty || 0) + (tick?.totalSellQty || 0);
-              const buyPct = totalBook > 0 ? (tick.totalBuyQty / totalBook) * 100 : 50;
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>NSE Market Dashboard</h3>
+              <small style={{ color: '#555' }}>
+                Showing {visibleInstruments.length} of {instruments.length} instruments (scroll for more)
+              </small>
+            </div>
 
-              return (
-                <div key={inst.token} style={{ marginBottom: 12, padding: 14, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <strong>{inst.symbol}</strong> <small>({inst.token})</small>:
-                    <span style={{ fontSize: 16, fontWeight: 'bold' }}>₹{price.toFixed(2)}</span>
+            <div
+              ref={scrollContainerRef}
+              style={{
+                maxHeight: 480,
+                overflowY: 'auto',
+                paddingRight: 6,
+                border: '1px solid #e0e0e0',
+                borderRadius: 6,
+                background: '#fafafa',
+                padding: 10,
+              }}
+            >
+              {visibleInstruments.map(inst => {
+                const tick = liveTicks[inst.token];
+                const price = getStockPrice(inst.token);
+                const change = tick?.change ?? 0;
+                const pctChange = tick?.pctChange ?? 0;
+                const isPos = change >= 0;
+                const totalBook = (tick?.totalBuyQty || 0) + (tick?.totalSellQty || 0);
+                const buyPct = totalBook > 0 ? (tick.totalBuyQty / totalBook) * 100 : 50;
+
+                return (
+                  <div key={inst.token} style={{ marginBottom: 12, padding: 14, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <strong>{inst.symbol}</strong> <small>({inst.token})</small>:
+                      <span style={{ fontSize: 16, fontWeight: 'bold' }}>₹{price.toFixed(2)}</span>
+                      {tick && (
+                        <span style={{ color: isPos ? '#0f766e' : '#c62828', fontWeight: 600 }}>
+                          {isPos ? '+' : ''}{change.toFixed(2)} ({isPos ? '+' : ''}{pctChange.toFixed(2)}%)
+                        </span>
+                      )}
+                      {inst.tradable ? (
+                        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                          <button
+                            disabled={submitting}
+                            onClick={() => executeOrder({ token: inst.token, side: 'BUY', quantity: 1 })}
+                          >
+                            Buy 1
+                          </button>
+                          <button
+                            disabled={submitting}
+                            onClick={() => executeOrder({ token: inst.token, side: 'SELL', quantity: 1 })}
+                          >
+                            Sell 1
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ marginLeft: 'auto', fontSize: 12, color: '#888' }}>Index Only</span>
+                      )}
+                    </div>
+
                     {tick && (
-                      <span style={{ color: isPos ? '#0f766e' : '#c62828', fontWeight: 600 }}>
-                        {isPos ? '+' : ''}{change.toFixed(2)} ({isPos ? '+' : ''}{pctChange.toFixed(2)}%)
-                      </span>
-                    )}
-                    {inst.tradable ? (
-                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                        <button
-                          disabled={submitting}
-                          onClick={() => executeOrder({ token: inst.token, side: 'BUY', quantity: 1 })}
-                        >
-                          Buy 1
-                        </button>
-                        <button
-                          disabled={submitting}
-                          onClick={() => executeOrder({ token: inst.token, side: 'SELL', quantity: 1 })}
-                        >
-                          Sell 1
-                        </button>
-                      </div>
-                    ) : (
-                      <span style={{ marginLeft: 'auto', fontSize: 12, color: '#888' }}>Index Only</span>
+                      <>
+                        <div style={{ marginTop: 8, fontSize: 12, color: '#444' }}>
+                          <strong>O:</strong> ₹{tick.open?.toFixed(2)} | <strong>H:</strong> ₹{tick.high?.toFixed(2)} |{' '}
+                          <strong>L:</strong> ₹{tick.low?.toFixed(2)} | <strong>VWAP:</strong> ₹{tick.vwap?.toFixed(2)} |{' '}
+                          <strong>Vol:</strong> {tick.volume?.toLocaleString('en-IN')}
+                          <span style={{ marginLeft: 8, color: '#888' }}>(Updated: {tick.timestamp})</span>
+                        </div>
+
+                        {inst.tradable && (
+                          <div style={{ marginTop: 8 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                              <span style={{ color: '#0f766e', fontWeight: 600 }}>
+                                Buy: {(tick.totalBuyQty || 0).toLocaleString('en-IN')} ({buyPct.toFixed(1)}%)
+                              </span>
+                              <span style={{ color: '#555' }}>
+                                Imbalance: {(tick.buySellImbalance || 0) > 0 ? '+' : ''}{(tick.buySellImbalance || 0).toFixed(1)}%
+                              </span>
+                              <span style={{ color: '#c62828', fontWeight: 600 }}>
+                                Sell: {(tick.totalSellQty || 0).toLocaleString('en-IN')} ({(100 - buyPct).toFixed(1)}%)
+                              </span>
+                            </div>
+                            <div style={{ height: 6, width: '100%', background: '#c62828', borderRadius: 4, overflow: 'hidden' }}>
+                              <div style={{ height: '100%', width: `${buyPct}%`, background: '#0f766e', transition: 'width 0.3s ease' }} />
+                            </div>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
+                );
+              })}
 
-                  {tick && (
-                    <>
-                      <div style={{ marginTop: 8, fontSize: 12, color: '#444' }}>
-                        <strong>O:</strong> ₹{tick.open?.toFixed(2)} | <strong>H:</strong> ₹{tick.high?.toFixed(2)} |{' '}
-                        <strong>L:</strong> ₹{tick.low?.toFixed(2)} | <strong>VWAP:</strong> ₹{tick.vwap?.toFixed(2)} |{' '}
-                        <strong>Vol:</strong> {tick.volume?.toLocaleString('en-IN')}
-                        <span style={{ marginLeft: 8, color: '#888' }}>(Updated: {tick.timestamp})</span>
-                      </div>
-
-                      {inst.tradable && (
-                        <div style={{ marginTop: 8 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
-                            <span style={{ color: '#0f766e', fontWeight: 600 }}>
-                              Buy: {(tick.totalBuyQty || 0).toLocaleString('en-IN')} ({buyPct.toFixed(1)}%)
-                            </span>
-                            <span style={{ color: '#555' }}>
-                              Imbalance: {(tick.buySellImbalance || 0) > 0 ? '+' : ''}{(tick.buySellImbalance || 0).toFixed(1)}%
-                            </span>
-                            <span style={{ color: '#c62828', fontWeight: 600 }}>
-                              Sell: {(tick.totalSellQty || 0).toLocaleString('en-IN')} ({(100 - buyPct).toFixed(1)}%)
-                            </span>
-                          </div>
-                          <div style={{ height: 6, width: '100%', background: '#c62828', borderRadius: 4, overflow: 'hidden' }}>
-                            <div style={{ height: '100%', width: `${buyPct}%`, background: '#0f766e', transition: 'width 0.3s ease' }} />
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
+              {/* Scroll Sentinel for Dynamic Loading */}
+              <div ref={sentinelRef} style={{ padding: 10, textAlign: 'center', color: '#666', fontSize: 13 }}>
+                {isLoadingMore
+                  ? '⏳ Loading more instruments...'
+                  : visibleCount < instruments.length
+                  ? '↓ Scroll down to load more instruments'
+                  : `✓ All ${instruments.length} instruments loaded`}
+              </div>
+            </div>
           </div>
         )}
 
-        {/* WATCHLIST TAB */}
+        {/* WATCHLIST TAB WITH DYNAMIC SCROLLER */}
         {tab === 'watchlist' && (
           <div>
-            <h3>Active Subscribed Instruments ({instruments.length})</h3>
-            {instruments.map(inst => (
-              <div key={inst.token} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #ddd' }}>
-                <span>
-                  <strong>{inst.symbol}</strong> ({inst.name}) — Token: {inst.token} — ₹{getStockPrice(inst.token).toFixed(2)}
-                </span>
-                <button onClick={() => removeInstrument(inst.token)}>Unsubscribe</button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>Active Subscribed Instruments ({instruments.length})</h3>
+              <small style={{ color: '#555' }}>
+                Showing {visibleInstruments.length} of {instruments.length}
+              </small>
+            </div>
+
+            <div
+              ref={scrollContainerRef}
+              style={{
+                maxHeight: 420,
+                overflowY: 'auto',
+                border: '1px solid #e0e0e0',
+                borderRadius: 6,
+                background: '#fff',
+                padding: '0 12px',
+              }}
+            >
+              {visibleInstruments.map(inst => (
+                <div key={inst.token} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #eee' }}>
+                  <span>
+                    <strong>{inst.symbol}</strong> ({inst.name}) — Token: {inst.token} — ₹{getStockPrice(inst.token).toFixed(2)}
+                  </span>
+                  <button onClick={() => removeInstrument(inst.token)}>Unsubscribe</button>
+                </div>
+              ))}
+
+              <div ref={sentinelRef} style={{ padding: 10, textAlign: 'center', color: '#666', fontSize: 13 }}>
+                {isLoadingMore
+                  ? '⏳ Loading more...'
+                  : visibleCount < instruments.length
+                  ? '↓ Scroll down to load more'
+                  : '✓ End of watchlist'}
               </div>
-            ))}
+            </div>
           </div>
         )}
 
         {/* TRADE TAB */}
         {tab === 'trade' && (
           <div>
-            <h3>{tradingMode} Order Ticket & Positions</h3>
+            <h3>{tradingMode} Order Ticket</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 15 }}>
               <select value={selectedToken} onChange={e => setSelectedToken(e.target.value)}>
                 {instruments.filter(i => i.tradable).map(i => (
@@ -684,31 +835,108 @@ function App() {
                 Sell ({tradingMode})
               </button>
             </div>
+          </div>
+        )}
 
-            <h4>Open Positions ({openPositions.length})</h4>
-            {openPositions.length === 0 ? (
-              <p>No open {tradingMode} positions.</p>
+        {/* DEDICATED POSITIONS TAB */}
+        {tab === 'positions' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>{tradingMode} Positions ({openPositions.length} Open)</h3>
+              {openPositions.length > 0 && (
+                <button
+                  disabled={submitting}
+                  onClick={squareOffAll}
+                  style={{ background: '#c62828', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4, cursor: 'pointer' }}
+                >
+                  Square Off All
+                </button>
+              )}
+            </div>
+
+            {/* P&L Summary Cards */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 16 }}>
+              <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+                <div style={{ fontSize: 12, color: '#666' }}>Unrealized MTM P&L</div>
+                <strong style={{ fontSize: 16, color: totalUnrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
+                  {totalUnrealizedPnL >= 0 ? '+' : ''}₹{totalUnrealizedPnL.toFixed(2)}
+                </strong>
+              </div>
+              <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+                <div style={{ fontSize: 12, color: '#666' }}>Realized P&L</div>
+                <strong style={{ fontSize: 16, color: totalRealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
+                  {totalRealizedPnL >= 0 ? '+' : ''}₹{totalRealizedPnL.toFixed(2)}
+                </strong>
+              </div>
+              <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+                <div style={{ fontSize: 12, color: '#666' }}>Net {tradingMode} P&L</div>
+                <strong style={{ fontSize: 16, color: totalPnL >= 0 ? '#0f766e' : '#c62828' }}>
+                  {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toFixed(2)}
+                </strong>
+              </div>
+            </div>
+
+            {positions.length === 0 ? (
+              <p>No {tradingMode} positions yet. Place a Buy or Sell order from Home or Trade.</p>
             ) : (
-              openPositions.map(pos => (
-                <div key={pos.token} style={{ padding: 10, background: '#fff', marginBottom: 6, borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>
-                    <strong>{pos.symbol}</strong> | Net Qty: {pos.netQty} | Avg: ₹{pos.avgPrice.toFixed(2)} | LTP: ₹{pos.ltp.toFixed(2)} |{' '}
-                    <strong style={{ color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
-                      Unrealized P&L: {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)}
-                    </strong>
-                  </span>
-                  <button
-                    disabled={submitting}
-                    onClick={() => executeOrder({
-                      token: pos.token,
-                      side: pos.netQty > 0 ? 'SELL' : 'BUY',
-                      quantity: Math.abs(pos.netQty),
-                    })}
-                  >
-                    Square Off
-                  </button>
-                </div>
-              ))
+              <div style={{ maxHeight: 400, overflowY: 'auto' }}>
+                {positions.map(pos => {
+                  const isOpen = pos.netQty !== 0;
+                  return (
+                    <div
+                      key={pos.token}
+                      style={{
+                        padding: 12,
+                        background: isOpen ? '#fff' : '#f1f3f5',
+                        marginBottom: 8,
+                        borderRadius: 6,
+                        border: '1px solid #ddd',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div>
+                        <div>
+                          <strong>{pos.symbol}</strong>{' '}
+                          <span
+                            style={{
+                              fontSize: 11,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: pos.netQty > 0 ? '#d1fae5' : pos.netQty < 0 ? '#fee2e2' : '#e5e7eb',
+                              color: pos.netQty > 0 ? '#065f46' : pos.netQty < 0 ? '#991b1b' : '#374151',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {pos.netQty > 0 ? `LONG ${pos.netQty}` : pos.netQty < 0 ? `SHORT ${Math.abs(pos.netQty)}` : 'CLOSED'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
+                          Avg: ₹{pos.avgPrice.toFixed(2)} | LTP: ₹{pos.ltp.toFixed(2)} |{' '}
+                          Realized: <span style={{ color: pos.realizedPnL >= 0 ? '#0f766e' : '#c62828' }}>₹{pos.realizedPnL.toFixed(2)}</span> |{' '}
+                          Unrealized: <strong style={{ color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
+                            {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)}
+                          </strong>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <button
+                          disabled={submitting}
+                          onClick={() => executeOrder({
+                            token: pos.token,
+                            side: pos.netQty > 0 ? 'SELL' : 'BUY',
+                            quantity: Math.abs(pos.netQty),
+                          })}
+                        >
+                          Square Off
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
@@ -716,8 +944,8 @@ function App() {
         {/* HISTORY TAB */}
         {tab === 'history' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3>{tradingMode} Order History ({orders.length})</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>{tradingMode} Order History ({orders.length})</h3>
               {tradingMode === 'PAPER' && orders.length > 0 && (
                 <button onClick={clearPaperOrders}>Reset Paper Orders</button>
               )}
@@ -725,13 +953,15 @@ function App() {
             {orders.length === 0 ? (
               <p>No {tradingMode} orders recorded yet.</p>
             ) : (
-              orders.map(o => (
-                <div key={o._id} style={{ padding: '8px 0', borderBottom: '1px solid #ddd' }}>
-                  [{o.mode}] {new Date(o.timestamp).toLocaleString()} —{' '}
-                  <strong>{o.side}</strong> {o.quantity} {o.symbol} @ ₹{o.executionPrice.toFixed(2)}{' '}
-                  ({o.orderType} / {o.productType}) — <em>{o.status}</em>
-                </div>
-              ))
+              <div style={{ maxHeight: 400, overflowY: 'auto' }}>
+                {orders.map(o => (
+                  <div key={o._id} style={{ padding: '8px 0', borderBottom: '1px solid #ddd' }}>
+                    [{o.mode}] {new Date(o.timestamp).toLocaleString()} —{' '}
+                    <strong>{o.side}</strong> {o.quantity} {o.symbol} @ ₹{o.executionPrice.toFixed(2)}{' '}
+                    ({o.orderType} / {o.productType}) — <em>{o.status}</em>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
