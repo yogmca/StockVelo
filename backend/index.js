@@ -11,7 +11,7 @@ const app = express();
 app.use(cors());
 app.use(bodyParser.json());
 
-const PORT = process.env.PORT || 8080;
+const PORT = 4000;
 
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
