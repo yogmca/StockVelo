@@ -62,18 +62,14 @@ const Stock = mongoose.model('Stock', stockSchema);
 const Trade = mongoose.model('Trade', tradeSchema);
 
 // API Routes
-
-// Health check
 app.get('/', (req, res) => {
   res.json({ message: 'Algo Trading System API is running', status: 'ok' });
 });
 
-// Test route
 app.get('/api/test', (req, res) => {
   res.json({ success: true, message: 'API is working' });
 });
 
-// Stock routes
 app.get('/api/stocks', async (req, res) => {
   try {
     const stocks = await Stock.find().sort({ lastUpdated: -1 });
@@ -94,7 +90,6 @@ app.post('/api/stocks', async (req, res) => {
   }
 });
 
-// Trade routes
 app.post('/api/trades', async (req, res) => {
   try {
     const { userId, stockId, type, quantity, price } = req.body;
@@ -113,7 +108,6 @@ app.post('/api/trades', async (req, res) => {
   }
 });
 
-// Get user's trade history
 app.get('/api/trades/:userId', async (req, res) => {
   try {
     const trades = await Trade.find({ userId: req.params.userId })
@@ -130,7 +124,6 @@ app.get('/api/trades/:userId', async (req, res) => {
 let marketWs = null;
 let marketFeedRunning = false;
 
-// Start the market feed WebSocket server
 app.get('/api/market-feed/start', async (req, res) => {
   try {
     if (marketWs && marketFeedRunning) {
@@ -150,12 +143,6 @@ app.get('/api/market-feed/start', async (req, res) => {
       }
     );
 
-    wss.clients.forEach((client) => {
-      if (client.readyState === WebSocket.OPEN && marketWs?.acceptClient) {
-        marketWs.acceptClient(client);
-      }
-    });
-
     marketFeedRunning = true;
     res.json({ success: true, message: 'Market feed WebSocket started' });
   } catch (error) {
@@ -165,7 +152,6 @@ app.get('/api/market-feed/start', async (req, res) => {
   }
 });
 
-// Stop the market feed WebSocket
 app.get('/api/market-feed/stop', (req, res) => {
   if (marketWs) {
     marketWs.close();
@@ -178,7 +164,6 @@ app.get('/api/market-feed/stop', (req, res) => {
   }
 });
 
-// Get market feed status
 app.get('/api/market-feed/status', (req, res) => {
   res.json({
     success: true,
@@ -192,11 +177,8 @@ httpserver.on('upgrade', (request, socket, head) => {
 
   if (pathname === '/api/market-feed/wsocket') {
     wss.handleUpgrade(request, socket, head, (clientWs) => {
+      wss.emit('connection', clientWs, request);
       console.log('✅ Frontend client connected via WebSocket upgrade');
-
-      if (marketWs && typeof marketWs.acceptClient === 'function') {
-        marketWs.acceptClient(clientWs);
-      }
 
       clientWs.on('error', console.error);
       clientWs.on('close', () => {
