@@ -30,7 +30,7 @@ function generateTOTP(base32Secret) {
 
 // 2. SmartAPI Login to Fetch jwtToken & feedToken
 async function getAngelSession() {
-    const loginUrl =
+  const loginUrl =
     'https://' +
     'apiconnect.angelone.in' +
     '/rest/auth/angelbroking/user/v1/loginByPassword';
@@ -127,16 +127,32 @@ function computeIntradayMetrics(tick) {
   };
 }
 
-// 5. Server Mode: Matches index.js expectations (.close(), .subscribeTokens(), auto-reconnect)
+// 5. Server Mode: Top 12 NSE Tokens + Dynamic Watchlist + Auto-Reconnect + Live Orders
 export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
   const wsUrl = 'wss://smartapisocket.angelone.in/smart-stream';
   let ws = null;
+  let currentSession = null;
   let heartbeatTimer = null;
   let reconnectTimer = null;
   let reconnectDelay = 2000;
   const maxReconnectDelay = 30000;
   let isManuallyClosed = false;
-  const watchlistTokens = ['99926000', '3045', '2885'];
+
+  // Top 12 NSE Instruments
+  let watchlistTokens = [
+    '99926000', // NIFTY 50
+    '3045',     // SBIN-EQ
+    '2885',     // RELIANCE-EQ
+    '11536',    // TCS-EQ
+    '1594',     // INFY-EQ
+    '1333',     // HDFCBANK-EQ
+    '4963',     // ICICIBANK-EQ
+    '10604',    // BHARTIARTL-EQ
+    '1660',     // ITC-EQ
+    '11483',    // LT-EQ
+    '5900',     // AXISBANK-EQ
+    '3456',     // TATAMOTORS-EQ
+  ];
 
   function subscribeTokens(tokens, action = 1, mode = 2, exchangeType = 1) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -152,8 +168,79 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
     );
   }
 
+  function setWatchlist(newTokens, mode = 2, exchangeType = 1) {
+    const cleaned = [...new Set(newTokens.map((t) => String(t).trim()).filter(Boolean))];
+    const toUnsubscribe = watchlistTokens.filter((t) => !cleaned.includes(t));
+    const toSubscribe = cleaned.filter((t) => !watchlistTokens.includes(t));
+
+    if (toUnsubscribe.length > 0) subscribeTokens(toUnsubscribe, 0, mode, exchangeType);
+    if (toSubscribe.length > 0) subscribeTokens(toSubscribe, 1, mode, exchangeType);
+
+    watchlistTokens = cleaned;
+    return watchlistTokens;
+  }
+
+  function stopAutoReconnect() {
+    isManuallyClosed = true;
+    clearTimeout(reconnectTimer);
+  }
+
+  async function placeLiveOrder({
+    tradingSymbol,
+    symbolToken,
+    transactionType,
+    quantity,
+    price = 0,
+    orderType = 'MARKET',
+    productType = 'INTRADAY',
+  }) {
+    if (!currentSession?.jwtToken) {
+      throw new Error('SmartAPI session not active. Start Live Feed first.');
+    }
+
+    const orderUrl =
+      'https://' +
+      'apiconnect.angelone.in' +
+      '/rest/secure/angelbroking/order/v1/placeOrder';
+
+    const payload = {
+      variety: 'NORMAL',
+      tradingsymbol: tradingSymbol,
+      symboltoken: String(symbolToken),
+      transactiontype: transactionType.toUpperCase(),
+      exchange: 'NSE',
+      ordertype: orderType,
+      producttype: productType,
+      duration: 'DAY',
+      price: orderType === 'LIMIT' ? String(price) : '0',
+      squareoff: '0',
+      stoploss: '0',
+      quantity: String(quantity),
+    };
+
+    const res = await axios.post(orderUrl, payload, {
+      headers: {
+        Authorization: `Bearer ${currentSession.jwtToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-UserType': 'USER',
+        'X-SourceID': 'WEB',
+        'X-ClientLocalIP': '127.0.0.1',
+        'X-ClientPublicIP': process.env.ANGEL_PUBLIC_IP || '127.0.0.1',
+        'X-MACAddress': '00:00:00:00:00:00',
+        'X-PrivateKey': process.env.ANGEL_API_KEY,
+      },
+    });
+
+    if (!res.data?.status) {
+      throw new Error(res.data?.message || 'Live order rejected by Angel One');
+    }
+    return res.data.data;
+  }
+
   async function connect() {
     const session = await getAngelSession();
+    currentSession = session;
 
     ws = new WebSocket(wsUrl, {
       headers: {
@@ -211,31 +298,16 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
     });
   }
 
-    function setWatchlist(newTokens, mode = 2, exchangeType = 1) {
-    const cleaned = [...new Set(newTokens.map(t => String(t).trim()).filter(Boolean))];
-    const toUnsubscribe = watchlistTokens.filter(t => !cleaned.includes(t));
-    const toSubscribe = cleaned.filter(t => !watchlistTokens.includes(t));
-
-    if (toUnsubscribe.length > 0) subscribeTokens(toUnsubscribe, 0, mode, exchangeType);
-    if (toSubscribe.length > 0) subscribeTokens(toSubscribe, 1, mode, exchangeType);
-
-    watchlistTokens = cleaned;
-    return watchlistTokens;
-  }
-
-  function stopAutoReconnect() {
-    isManuallyClosed = true;
-    clearTimeout(reconnectTimer);
-  }
   await connect();
 
-  // Controller object returned to index.js
   return {
     subscribeTokens,
-    acceptClient: () => {}, // Handled by wss.clients in index.js
+    setWatchlist,
+    stopAutoReconnect,
+    placeLiveOrder,
+    acceptClient: () => {},
     close() {
-      isManuallyClosed = true;
-      clearTimeout(reconnectTimer);
+      stopAutoReconnect();
       clearInterval(heartbeatTimer);
       if (ws) {
         ws.close();

@@ -1,9 +1,11 @@
+require('node:dns').setServers(['8.8.8.8', '1.1.1.1']);
 require('dotenv').config();
 
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bodyParser = require('body-parser');
+const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
 const { startMarketFeedServer } = require('./src/angelStream.mjs');
@@ -16,104 +18,119 @@ app.use(cors());
 app.use(bodyParser.json());
 
 const PORT = 4000;
+let dbConnected = false;
 
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
+    dbConnected = true;
     console.log('✅ Connected to MongoDB Atlas');
   })
   .catch((err) => {
-    console.error('❌ MongoDB connection error:', err);
-    process.exit(1);
+    console.error('⚠️ MongoDB warning (using in-memory order fallback):', err.message);
   });
 
 const db = mongoose.connection;
-db.on('error', (err) => console.error('MongoDB connection error:', err));
-db.once('open', () => console.log('✅ MongoDB connected'));
+db.on('error', (err) => console.error('MongoDB runtime error:', err.message));
+db.once('open', () => console.log('✅ MongoDB open'));
 
-// Define schemas and models
-const userSchema = new mongoose.Schema({
-  name: { type: String, required: true },
-  email: { type: String, required: true, unique: true },
-  password: { type: String, required: true },
-  createdAt: { type: Date, default: Date.now }
-});
-
-const stockSchema = new mongoose.Schema({
-  symbol: { type: String, required: true, unique: true },
-  name: { type: String, required: true },
-  price: { type: Number, required: true },
-  change: { type: Number },
-  changePercent: { type: Number },
-  lastUpdated: { type: Date, default: Date.now }
-});
-
-const tradeSchema = new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  stockId: { type: mongoose.Schema.Types.ObjectId, ref: 'Stock', required: true },
-  type: { type: String, enum: ['buy', 'sell'], required: true },
+// Order Schema (Supports PAPER & LIVE orders)
+const orderSchema = new mongoose.Schema({
+  mode: { type: String, enum: ['PAPER', 'LIVE'], required: true },
+  symbol: { type: String, required: true },
+  tradingSymbol: { type: String, required: true },
+  token: { type: String, required: true },
+  side: { type: String, enum: ['BUY', 'SELL'], required: true },
+  orderType: { type: String, default: 'MARKET' },
+  productType: { type: String, default: 'INTRADAY' },
   quantity: { type: Number, required: true },
-  price: { type: Number, required: true },
-  total: { type: Number, required: true },
-  timestamp: { type: Date, default: Date.now }
+  executionPrice: { type: Number, required: true },
+  brokerOrderId: { type: String },
+  status: { type: String, default: 'EXECUTED' },
+  timestamp: { type: Date, default: Date.now },
 });
 
-const User = mongoose.model('User', userSchema);
-const Stock = mongoose.model('Stock', stockSchema);
-const Trade = mongoose.model('Trade', tradeSchema);
+const Order = mongoose.model('Order', orderSchema);
+let memoryOrders = [];
 
-// API Routes
+// Health check
 app.get('/', (req, res) => {
-  res.json({ message: 'Algo Trading System API is running', status: 'ok' });
+  res.json({ message: 'StockVelo Trading System API is running', status: 'ok', dbConnected });
 });
 
-app.get('/api/test', (req, res) => {
-  res.json({ success: true, message: 'API is working' });
-});
+// ===== Orders API (Paper & Live) =====
 
-app.get('/api/stocks', async (req, res) => {
+app.get('/api/orders', async (req, res) => {
   try {
-    const stocks = await Stock.find().sort({ lastUpdated: -1 });
-    res.json({ success: true, stocks });
+    const mode = (req.query.mode || 'PAPER').toUpperCase();
+    if (dbConnected) {
+      const orders = await Order.find({ mode }).sort({ timestamp: -1 });
+      return res.json({ success: true, orders });
+    }
+    res.json({ success: true, orders: memoryOrders.filter((o) => o.mode === mode) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.post('/api/stocks', async (req, res) => {
+app.post('/api/orders', async (req, res) => {
   try {
-    const { symbol, name, price, change, changePercent } = req.body;
-    const stock = new Stock({ symbol, name, price, change, changePercent });
-    await stock.save();
-    res.status(201).json({ success: true, stock });
+    const { mode, symbol, tradingSymbol, token, side, orderType, productType, quantity, price } = req.body;
+    let brokerOrderId = `PAPER_${Date.now()}`;
+
+    if (mode === 'LIVE') {
+      if (!marketWs || typeof marketWs.placeLiveOrder !== 'function') {
+        return res.status(400).json({
+          success: false,
+          message: 'Start Live Feed first before placing LIVE Angel One orders.',
+        });
+      }
+      const liveResp = await marketWs.placeLiveOrder({
+        tradingSymbol,
+        symbolToken: token,
+        transactionType: side,
+        quantity,
+        price,
+        orderType,
+        productType,
+      });
+      brokerOrderId = liveResp?.orderid || `LIVE_${Date.now()}`;
+    }
+
+    const orderDoc = {
+      mode,
+      symbol,
+      tradingSymbol,
+      token: String(token),
+      side: side.toUpperCase(),
+      orderType: orderType || 'MARKET',
+      productType: productType || 'INTRADAY',
+      quantity: Number(quantity),
+      executionPrice: Number(price),
+      brokerOrderId,
+      status: 'EXECUTED',
+      timestamp: new Date(),
+    };
+
+    if (dbConnected) {
+      const saved = await Order.create(orderDoc);
+      return res.status(201).json({ success: true, order: saved });
+    }
+
+    const memOrder = { _id: String(Date.now()), ...orderDoc };
+    memoryOrders.unshift(memOrder);
+    res.status(201).json({ success: true, order: memOrder });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.post('/api/trades', async (req, res) => {
+app.delete('/api/orders/paper', async (req, res) => {
   try {
-    const { userId, stockId, type, quantity, price } = req.body;
-    const total = quantity * price;
-    const trade = new Trade({ userId, stockId, type, quantity, price, total });
-    await trade.save();
-
-    await Stock.findByIdAndUpdate(stockId, {
-      price,
-      lastUpdated: new Date()
-    });
-
-    res.status(201).json({ success: true, trade });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
-
-app.get('/api/trades/:userId', async (req, res) => {
-  try {
-    const trades = await Trade.find({ userId: req.params.userId })
-      .populate('stockId', 'symbol name price change')
-      .sort({ timestamp: -1 });
-    res.json({ success: true, trades });
+    if (dbConnected) {
+      await Order.deleteMany({ mode: 'PAPER' });
+    }
+    memoryOrders = memoryOrders.filter((o) => o.mode !== 'PAPER');
+    res.json({ success: true, message: 'Paper orders cleared' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -167,9 +184,10 @@ app.get('/api/market-feed/stop', (req, res) => {
 app.get('/api/market-feed/status', (req, res) => {
   res.json({
     success: true,
-    status: marketFeedRunning ? 'running' : 'stopped'
+    status: marketFeedRunning ? 'running' : 'stopped',
   });
 });
+
 app.post('/api/market-feed/watchlist', (req, res) => {
   const { tokens } = req.body;
   if (!Array.isArray(tokens)) {
@@ -182,7 +200,100 @@ app.post('/api/market-feed/watchlist', (req, res) => {
   res.json({ success: true, watchlist: activeTokens });
 });
 
-// Frontend WebSocket endpoint for receiving live ticks
+// ===== Angel One Scrip Master Search (With Instant Fallback) =====
+
+const fallbackNseInstruments = [
+  { token: '3787', tradingSymbol: 'WIPRO-EQ', symbol: 'WIPRO', name: 'Wipro Ltd', tradable: true },
+  { token: '11536', tradingSymbol: 'TCS-EQ', symbol: 'TCS', name: 'Tata Consultancy Services', tradable: true },
+  { token: '1594', tradingSymbol: 'INFY-EQ', symbol: 'INFY', name: 'Infosys Ltd', tradable: true },
+  { token: '3045', tradingSymbol: 'SBIN-EQ', symbol: 'SBIN', name: 'State Bank of India', tradable: true },
+  { token: '2885', tradingSymbol: 'RELIANCE-EQ', symbol: 'RELIANCE', name: 'Reliance Industries', tradable: true },
+  { token: '1333', tradingSymbol: 'HDFCBANK-EQ', symbol: 'HDFCBANK', name: 'HDFC Bank Ltd', tradable: true },
+  { token: '4963', tradingSymbol: 'ICICIBANK-EQ', symbol: 'ICICIBANK', name: 'ICICI Bank Ltd', tradable: true },
+  { token: '10604', tradingSymbol: 'BHARTIARTL-EQ', symbol: 'BHARTIARTL', name: 'Bharti Airtel Ltd', tradable: true },
+  { token: '1660', tradingSymbol: 'ITC-EQ', symbol: 'ITC', name: 'ITC Ltd', tradable: true },
+  { token: '11483', tradingSymbol: 'LT-EQ', symbol: 'LT', name: 'Larsen & Toubro Ltd', tradable: true },
+  { token: '5900', tradingSymbol: 'AXISBANK-EQ', symbol: 'AXISBANK', name: 'Axis Bank Ltd', tradable: true },
+  { token: '3456', tradingSymbol: 'TATAMOTORS-EQ', symbol: 'TATAMOTORS', name: 'Tata Motors Ltd', tradable: true },
+  { token: '3499', tradingSymbol: 'TATASTEEL-EQ', symbol: 'TATASTEEL', name: 'Tata Steel Ltd', tradable: true },
+  { token: '3426', tradingSymbol: 'TATAPOWER-EQ', symbol: 'TATAPOWER', name: 'Tata Power Co Ltd', tradable: true },
+  { token: '5097', tradingSymbol: 'ZOMATO-EQ', symbol: 'ZOMATO', name: 'Zomato Ltd', tradable: true },
+  { token: '317', tradingSymbol: 'BAJFINANCE-EQ', symbol: 'BAJFINANCE', name: 'Bajaj Finance Ltd', tradable: true },
+  { token: '1922', tradingSymbol: 'KOTAKBANK-EQ', symbol: 'KOTAKBANK', name: 'Kotak Mahindra Bank', tradable: true },
+  { token: '7229', tradingSymbol: 'HCLTECH-EQ', symbol: 'HCLTECH', name: 'HCL Technologies Ltd', tradable: true },
+  { token: '13538', tradingSymbol: 'TECHM-EQ', symbol: 'TECHM', name: 'Tech Mahindra Ltd', tradable: true },
+  { token: '1363', tradingSymbol: 'HINDUNILVR-EQ', symbol: 'HINDUNILVR', name: 'Hindustan Unilever Ltd', tradable: true },
+  { token: '10999', tradingSymbol: 'MARUTI-EQ', symbol: 'MARUTI', name: 'Maruti Suzuki India Ltd', tradable: true },
+  { token: '3351', tradingSymbol: 'SUNPHARMA-EQ', symbol: 'SUNPHARMA', name: 'Sun Pharmaceutical Ind', tradable: true },
+  { token: '17963', tradingSymbol: 'NESTLEIND-EQ', symbol: 'NESTLEIND', name: 'Nestle India Ltd', tradable: true },
+  { token: '25', tradingSymbol: 'ADANIENT-EQ', symbol: 'ADANIENT', name: 'Adani Enterprises Ltd', tradable: true },
+  { token: '15083', tradingSymbol: 'ADANIPORTS-EQ', symbol: 'ADANIPORTS', name: 'Adani Ports & SEZ Ltd', tradable: true },
+];
+
+let nseScripCache = null;
+
+async function loadNseScripMaster() {
+  if (nseScripCache) return nseScripCache;
+  try {
+    console.log('Downloading Angel One OpenAPIScripMaster...');
+    const masterUrl =
+      'https://' +
+      'angelbroking.com' +
+      '/OpenAPI_File/files/OpenAPIScripMaster.json';
+    const response = await axios.get(masterUrl, { timeout: 25000 });
+    if (Array.isArray(response.data)) {
+      nseScripCache = response.data
+        .filter(
+          (item) =>
+            item.exch_seg === 'NSE' &&
+            (item.symbol.endsWith('-EQ') || item.instrumenttype === 'AMXIDX')
+        )
+        .map((item) => ({
+          token: item.token,
+          tradingSymbol: item.symbol,
+          symbol: item.symbol.replace('-EQ', ''),
+          name: item.name,
+          tradable: item.instrumenttype !== 'AMXIDX',
+        }));
+      console.log(`✅ Cached ${nseScripCache.length} NSE instruments from Angel One`);
+      return nseScripCache;
+    }
+  } catch (err) {
+    console.error('⚠️ ScripMaster fetch warning (using fallback list):', err.message);
+  }
+  return fallbackNseInstruments;
+}
+
+loadNseScripMaster();
+
+app.get('/api/instruments/search', async (req, res) => {
+  try {
+    const q = (req.query.q || '').trim().toUpperCase();
+    if (!q) {
+      return res.json({ success: true, results: fallbackNseInstruments.slice(0, 10) });
+    }
+
+    const catalog = await loadNseScripMaster();
+    const startsWith = [];
+    const contains = [];
+
+    for (const item of catalog) {
+      if (item.symbol.startsWith(q)) {
+        startsWith.push(item);
+      } else if (item.symbol.includes(q) || item.name.toUpperCase().includes(q)) {
+        contains.push(item);
+      }
+      if (startsWith.length >= 15) break;
+    }
+
+    const results = [...startsWith, ...contains].slice(0, 15);
+    res.json({ success: true, results });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Frontend WebSocket upgrade bridge
 httpserver.on('upgrade', (request, socket, head) => {
   const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
 
@@ -190,11 +301,8 @@ httpserver.on('upgrade', (request, socket, head) => {
     wss.handleUpgrade(request, socket, head, (clientWs) => {
       wss.emit('connection', clientWs, request);
       console.log('✅ Frontend client connected via WebSocket upgrade');
-
       clientWs.on('error', console.error);
-      clientWs.on('close', () => {
-        console.log('🔌 Frontend client disconnected');
-      });
+      clientWs.on('close', () => console.log('🔌 Frontend client disconnected'));
     });
   } else {
     socket.destroy();
@@ -204,5 +312,4 @@ httpserver.on('upgrade', (request, socket, head) => {
 httpserver.listen(PORT, () => {
   console.log('🚀 Server running on port ' + PORT);
   console.log('📡 API available at http://localhost:' + PORT);
-  console.log('🗄️  MongoDB connected');
 });

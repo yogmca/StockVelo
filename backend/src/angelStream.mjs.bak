@@ -30,7 +30,7 @@ function generateTOTP(base32Secret) {
 
 // 2. SmartAPI Login to Fetch jwtToken & feedToken
 async function getAngelSession() {
-  const loginUrl =
+    const loginUrl =
     'https://' +
     'apiconnect.angelone.in' +
     '/rest/auth/angelbroking/user/v1/loginByPassword';
@@ -71,7 +71,6 @@ function parseBinaryTick(buffer) {
   const token = buffer.subarray(2, 27).toString('utf8').replace(/\0/g, '');
   const sequenceNumber = Number(buffer.readBigInt64LE(27));
   const exchangeTimestamp = Number(buffer.readBigInt64LE(35));
-  // Prices are sent in paise (divide by 100 for INR; divide by 10000000 for CDS)
   const divisor = exchangeType === 13 ? 10000000 : 100;
   const ltp = Number(buffer.readBigInt64LE(43)) / divisor;
 
@@ -84,7 +83,6 @@ function parseBinaryTick(buffer) {
     ltp,
   };
 
-  // Mode 2 (Quote) & Mode 3 (Snap Quote) include volume, OHLC, and OI
   if (subscriptionMode >= 2 && buffer.length >= 123) {
     tick.lastTradedQty = Number(buffer.readBigInt64LE(51));
     tick.avgTradedPrice = Number(buffer.readBigInt64LE(59)) / divisor;
@@ -106,206 +104,143 @@ function parseBinaryTick(buffer) {
   return tick;
 }
 
-// 4. Connect to SmartAPI WebSocket v2
-export async function startMarketFeed(onTickCallback) {
-  const session = await getAngelSession();
-  const wsUrl = 'wss://smartapisocket.angelone.in/smart-stream';
-
-  const ws = new WebSocket(wsUrl, {
-    headers: {
-      Authorization: `Bearer ${session.jwtToken}`,
-      'x-api-key': process.env.ANGEL_API_KEY,
-      'x-client-code': process.env.ANGEL_CLIENT_ID,
-      'x-feed-token': session.feedToken,
-    },
-  });
-
-  let heartbeatTimer = null;
-
-  ws.on('open', () => {
-    console.log('Connected to SmartAPI WebSocket v2');
-
-    // Heartbeat required every 30s to keep connection alive
-    heartbeatTimer = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send('ping');
-      }
-    }, 25000);
-
-    // Subscribe to NSE Cash instruments (e.g., NIFTY 50 = "99926000", SBIN = "3045", RELIANCE = "2885")
-    const subscribePayload = {
-      correlationID: 'stockvelo_feed_1',
-      action: 1, // 1 = subscribe, 0 = unsubscribe
-      params: {
-        mode: 2, // 1 = LTP, 2 = Quote, 3 = Snap Quote
-        tokenList: [
-          {
-            exchangeType: 1, // 1 = NSE_CM, 2 = NSE_FO, 3 = BSE_CM, 5 = MCX_FO
-            tokens: ['99926000', '3045', '2885'],
-          },
-        ],
-      },
-    };
-
-    ws.send(JSON.stringify(subscribePayload));
-  });
-
-  ws.on('message', (data, isBinary) => {
-    if (!isBinary) {
-      const text = data.toString();
-      if (text !== 'pong') console.log('Control message:', text);
-      return;
-    }
-
-    const parsed = parseBinaryTick(data);
-    if (parsed) {
-      if (onTickCallback) onTickCallback(parsed);
-      else console.log('Tick:', parsed);
-    }
-  });
-
-  ws.on('close', (code, reason) => {
-    clearInterval(heartbeatTimer);
-    console.log(`WebSocket closed (${code}): ${reason.toString()}`);
-  });
-
-  ws.on('error', (err) => {
-    console.error('WebSocket error:', err.message);
-  });
-
-  return ws;
-}
-
-// Run standalone test if executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
-  startMarketFeed();
-}
-
-// 5. Intraday metrics computation from Mode 2 Quote data
-// Computes: day change, % change, open, high, low, VWAP, volume, buy/sell pressure
-
+// 4. Intraday Metrics Computation from Mode 2 Quote Data
 function computeIntradayMetrics(tick) {
   const { ltp, close, open, high, low, avgTradedPrice, volume, totalBuyQty, totalSellQty } = tick;
-
   const change = ltp - (close || ltp);
-  const pctChange = close && close !== 0 ? ((change / close) * 100) : 0;
-
-  const buySellPressure = totalBuyQty !== undefined && totalSellQty !== undefined
-    ? totalBuyQty - totalSellQty
-    : 0;
+  const pctChange = close && close !== 0 ? (change / close) * 100 : 0;
+  const buySellPressure =
+    totalBuyQty !== undefined && totalSellQty !== undefined ? totalBuyQty - totalSellQty : 0;
+  const totalQty = (totalBuyQty || 0) + (totalSellQty || 0);
 
   return {
     ...tick,
     change,
     pctChange,
-    // Intraday range metrics
     open,
     high,
     low,
-    // VWAP (avgTradedPrice) and volume
     vwap: avgTradedPrice,
     volume,
-    // Buy/sell order pressure
     buySellPressure,
-    // Net buy/sell imbalance percentage (based on total quantities)
-    buySellImbalance: totalBuyQty && totalSellQty
-      ? ((totalBuyQty - totalSellQty) / (totalBuyQty + totalSellQty)) * 100
-      : 0,
+    buySellImbalance: totalQty > 0 ? ((totalBuyQty - totalSellQty) / totalQty) * 100 : 0,
   };
 }
 
-// 5. Server mode: Start market feed with WebSocket client broadcasting
+// 5. Server Mode: Matches index.js expectations (.close(), .subscribeTokens(), auto-reconnect)
 export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
-  const session = await getAngelSession();
   const wsUrl = 'wss://smartapisocket.angelone.in/smart-stream';
-
-  const ws = new WebSocket(wsUrl, {
-    headers: {
-      Authorization: `Bearer ${session.jwtToken}`,
-      'x-api-key': process.env.ANGEL_API_KEY,
-      'x-client-code': process.env.ANGEL_CLIENT_ID,
-      'x-feed-token': session.feedToken,
-    },
-  });
-
+  let ws = null;
   let heartbeatTimer = null;
-  const connectedClients = new Set();
+  let reconnectTimer = null;
+  let reconnectDelay = 2000;
+  const maxReconnectDelay = 30000;
+  let isManuallyClosed = false;
+  const watchlistTokens = ['99926000', '3045', '2885'];
 
-  // Broadcast tick to all connected frontend WebSocket clients
-  const broadcastTick = (tick) => {
-    const message = JSON.stringify(tick);
-    connectedClients.forEach((client) => {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(message);
-      }
-    });
-    if (broadcastCallback) broadcastCallback(tick);
-  };
+  function subscribeTokens(tokens, action = 1, mode = 2, exchangeType = 1) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(
+      JSON.stringify({
+        correlationID: `stockvelo_${Date.now()}`,
+        action,
+        params: {
+          mode,
+          tokenList: [{ exchangeType, tokens }],
+        },
+      })
+    );
+  }
 
-  ws.on('open', () => {
-    console.log('Connected to SmartAPI WebSocket v2 (Server Mode)');
+  async function connect() {
+    const session = await getAngelSession();
 
-    heartbeatTimer = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send('ping');
-      }
-    }, 25000);
-
-    // Subscribe to NSE Cash instruments
-    const subscribePayload = {
-      correlationID: 'stockvelo_feed_1',
-      action: 1,
-      params: {
-        mode: 2,
-        tokenList: [
-          {
-            exchangeType: 1,
-            tokens: ['99926000', '3045', '2885'],
-          },
-        ],
+    ws = new WebSocket(wsUrl, {
+      headers: {
+        Authorization: `Bearer ${session.jwtToken}`,
+        'x-api-key': process.env.ANGEL_API_KEY,
+        'x-client-code': process.env.ANGEL_CLIENT_ID,
+        'x-feed-token': session.feedToken,
       },
-    };
-
-    ws.send(JSON.stringify(subscribePayload));
-  });
-
-  ws.on('message', (data, isBinary) => {
-    if (!isBinary) {
-      const text = data.toString();
-      if (text !== 'pong') console.log('Control message:', text);
-      return;
-    }
-
-    const parsed = parseBinaryTick(data);
-    if (parsed) {
-      if (onTickCallback) onTickCallback(parsed);
-      broadcastTick(parsed);
-    }
-  });
-
-  ws.on('close', (code, reason) => {
-    clearInterval(heartbeatTimer);
-    console.log(`WebSocket closed (${code}): ${reason.toString()}`);
-    connectedClients.clear();
-  });
-
-  ws.on('error', (err) => {
-    console.error('WebSocket error:', err.message);
-  });
-
-  // Accept a client WebSocket connection for receiving broadcasts
-  ws.acceptClient = (clientWs) => {
-    connectedClients.add(clientWs);
-    console.log(`Client connected. Total clients: ${connectedClients.size}`);
-
-    clientWs.on('close', () => {
-      connectedClients.delete(clientWs);
-      console.log(`Client disconnected. Total clients: ${connectedClients.size}`);
     });
+
+    ws.on('open', () => {
+      console.log('Connected to SmartAPI WebSocket v2');
+      reconnectDelay = 2000;
+
+      heartbeatTimer = setInterval(() => {
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send('ping');
+        }
+      }, 25000);
+
+      subscribeTokens(watchlistTokens, 1);
+    });
+
+    ws.on('message', (data, isBinary) => {
+      if (!isBinary) {
+        const text = data.toString();
+        if (text !== 'pong') console.log('Control message:', text);
+        return;
+      }
+
+      const parsed = parseBinaryTick(data);
+      if (parsed) {
+        const enriched = computeIntradayMetrics(parsed);
+        if (onTickCallback) onTickCallback(enriched);
+        if (broadcastCallback) broadcastCallback(enriched);
+      }
+    });
+
+    ws.on('close', (code, reason) => {
+      clearInterval(heartbeatTimer);
+      console.log(`WebSocket closed (${code}): ${reason.toString()}`);
+
+      if (!isManuallyClosed) {
+        clearTimeout(reconnectTimer);
+        console.log(`Reconnecting in ${reconnectDelay / 1000}s...`);
+        reconnectTimer = setTimeout(() => {
+          reconnectDelay = Math.min(reconnectDelay * 2, maxReconnectDelay);
+          connect().catch((err) => console.error('Reconnect error:', err.message));
+        }, reconnectDelay);
+      }
+    });
+
+    ws.on('error', (err) => {
+      console.error('WebSocket error:', err.message);
+    });
+  }
+
+    function setWatchlist(newTokens, mode = 2, exchangeType = 1) {
+    const cleaned = [...new Set(newTokens.map(t => String(t).trim()).filter(Boolean))];
+    const toUnsubscribe = watchlistTokens.filter(t => !cleaned.includes(t));
+    const toSubscribe = cleaned.filter(t => !watchlistTokens.includes(t));
+
+    if (toUnsubscribe.length > 0) subscribeTokens(toUnsubscribe, 0, mode, exchangeType);
+    if (toSubscribe.length > 0) subscribeTokens(toSubscribe, 1, mode, exchangeType);
+
+    watchlistTokens = cleaned;
+    return watchlistTokens;
+  }
+
+  function stopAutoReconnect() {
+    isManuallyClosed = true;
+    clearTimeout(reconnectTimer);
+  }
+  await connect();
+
+  // Controller object returned to index.js
+  return {
+    subscribeTokens,
+    acceptClient: () => {}, // Handled by wss.clients in index.js
+    close() {
+      isManuallyClosed = true;
+      clearTimeout(reconnectTimer);
+      clearInterval(heartbeatTimer);
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+    },
   };
-
-  // Broadcast method for external use
-  ws.broadcast = broadcastTick;
-
-  return ws;
 }

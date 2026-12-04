@@ -1,10 +1,19 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './App.css';
 
-const initialStocks = [
-  { token: '99926000', symbol: 'NIFTY 50', name: 'Nifty 50 Index', price: 25698.90 },
-  { token: '3045', symbol: 'SBIN', name: 'State Bank of India', price: 1126.90 },
-  { token: '2885', symbol: 'RELIANCE', name: 'Reliance Industries', price: 1341.60 },
+const initialInstruments = [
+  { token: '99926000', symbol: 'NIFTY 50', tradingSymbol: 'NIFTY', name: 'Nifty 50 Index', fallbackPrice: 25698.90, tradable: false },
+  { token: '3045', symbol: 'SBIN', tradingSymbol: 'SBIN-EQ', name: 'State Bank of India', fallbackPrice: 1126.90, tradable: true },
+  { token: '2885', symbol: 'RELIANCE', tradingSymbol: 'RELIANCE-EQ', name: 'Reliance Industries', fallbackPrice: 1341.60, tradable: true },
+  { token: '11536', symbol: 'TCS', tradingSymbol: 'TCS-EQ', name: 'Tata Consultancy Services', fallbackPrice: 0, tradable: true },
+  { token: '1594', symbol: 'INFY', tradingSymbol: 'INFY-EQ', name: 'Infosys Ltd', fallbackPrice: 0, tradable: true },
+  { token: '1333', symbol: 'HDFCBANK', tradingSymbol: 'HDFCBANK-EQ', name: 'HDFC Bank Ltd', fallbackPrice: 0, tradable: true },
+  { token: '4963', symbol: 'ICICIBANK', tradingSymbol: 'ICICIBANK-EQ', name: 'ICICI Bank Ltd', fallbackPrice: 0, tradable: true },
+  { token: '10604', symbol: 'BHARTIARTL', tradingSymbol: 'BHARTIARTL-EQ', name: 'Bharti Airtel Ltd', fallbackPrice: 0, tradable: true },
+  { token: '1660', symbol: 'ITC', tradingSymbol: 'ITC-EQ', name: 'ITC Ltd', fallbackPrice: 0, tradable: true },
+  { token: '11483', symbol: 'LT', tradingSymbol: 'LT-EQ', name: 'Larsen & Toubro Ltd', fallbackPrice: 0, tradable: true },
+  { token: '5900', symbol: 'AXISBANK', tradingSymbol: 'AXISBANK-EQ', name: 'Axis Bank Ltd', fallbackPrice: 0, tradable: true },
+  { token: '3456', symbol: 'TATAMOTORS', tradingSymbol: 'TATAMOTORS-EQ', name: 'Tata Motors Ltd', fallbackPrice: 0, tradable: true },
 ];
 
 const API_BASE = 'http://localhost:4000';
@@ -38,7 +47,8 @@ function useWebSocket(url, isLive, onTick) {
 
           socket.onmessage = (event) => {
             try {
-              onTick(JSON.parse(event.data));
+              const parsed = JSON.parse(event.data);
+              onTick(parsed);
             } catch (err) {
               console.error('Error parsing market data:', err);
             }
@@ -49,7 +59,9 @@ function useWebSocket(url, isLive, onTick) {
             setError('WebSocket connection error');
           };
 
-          socket.onclose = () => setIsConnected(false);
+          socket.onclose = () => {
+            setIsConnected(false);
+          };
         } else {
           setError('Market feed is not running on server');
         }
@@ -67,34 +79,79 @@ function useWebSocket(url, isLive, onTick) {
 
 function App() {
   const [tab, setTab] = useState('home');
-  const [stocks, setStocks] = useState(initialStocks);
-  const [newToken, setNewToken] = useState('');
-  const [newSymbol, setNewSymbol] = useState('');
-  const [trades, setTrades] = useState([]);
+  const [tradingMode, setTradingMode] = useState('PAPER'); // 'PAPER' | 'LIVE'
+  const [instruments, setInstruments] = useState(initialInstruments);
+  const [orders, setOrders] = useState([]);
   const [isLive, setIsLive] = useState(false);
-  const [livePrices, setLivePrices] = useState({});
-  const [selectedToken, setSelectedToken] = useState('2885');
+  const [liveTicks, setLiveTicks] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+
+  // NSE Scrip Master Autocomplete State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [highlightIndex, setHighlightIndex] = useState(0);
+
+  // Order Ticket State
+  const [selectedToken, setSelectedToken] = useState('3045');
   const [tradeQty, setTradeQty] = useState(1);
+  const [orderType, setOrderType] = useState('MARKET');
+  const [productType, setProductType] = useState('INTRADAY');
+  const [limitPrice, setLimitPrice] = useState('');
+
+  const instrumentByToken = useMemo(
+    () => new Map(instruments.map(i => [i.token, i])),
+    [instruments]
+  );
+
+  // Load persisted orders whenever tradingMode switches
+  const fetchOrders = useCallback(async (mode) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/orders?mode=${mode}`);
+      const data = await res.json();
+      if (data.success) setOrders(data.orders);
+    } catch (err) {
+      console.error('Failed to fetch orders:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchOrders(tradingMode);
+  }, [tradingMode, fetchOrders]);
+
+  // Instant Debounced Autocomplete Search (Triggers on 1+ characters)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSearching(true);
+      fetch(`${API_BASE}/api/instruments/search?q=${encodeURIComponent(q)}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.success) {
+            setSearchResults(data.results);
+            setHighlightIndex(0);
+            setShowDropdown(true);
+          }
+        })
+        .catch(err => console.error('Search error:', err))
+        .finally(() => setSearching(false));
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const handleTick = useCallback((data) => {
     const token = String(data.token).trim();
-    setLivePrices(prev => ({
+    setLiveTicks(prev => ({
       ...prev,
       [token]: {
-        price: data.ltp,
-        change: data.change ?? 0,
-        pctChange: data.pctChange ?? 0,
-        open: data.open,
-        high: data.high,
-        low: data.low,
-        vwap: data.vwap,
-        volume: data.volume,
-        totalBuyQty: data.totalBuyQty ?? 0,
-        totalSellQty: data.totalSellQty ?? 0,
-        buySellPressure: data.buySellPressure ?? 0,
-        buySellImbalance: data.buySellImbalance ?? 0,
+        ...data,
         timestamp: new Date().toLocaleTimeString(),
-      }
+      },
     }));
   }, []);
 
@@ -104,33 +161,42 @@ function App() {
     handleTick
   );
 
-  const syncBackendWatchlist = (updatedStocks) => {
+  const syncWatchlistWithBackend = (updatedInstruments) => {
     if (!isLive) return;
     fetch(`${API_BASE}/api/market-feed/watchlist`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tokens: updatedStocks.map(s => s.token) }),
+      body: JSON.stringify({ tokens: updatedInstruments.map(i => i.token) }),
     }).catch(err => console.error('Watchlist sync error:', err));
   };
 
-  const addSymbolToWatchlist = (e) => {
-    e.preventDefault();
-    const cleanToken = newToken.trim();
-    const cleanSymbol = newSymbol.trim().toUpperCase();
-    if (!cleanToken || !cleanSymbol) return;
-    if (stocks.some(s => s.token === cleanToken)) return alert('Token already in watchlist');
-
-    const updated = [...stocks, { token: cleanToken, symbol: cleanSymbol, name: cleanSymbol, price: 0 }];
-    setStocks(updated);
-    syncBackendWatchlist(updated);
-    setNewToken('');
-    setNewSymbol('');
+  const addSearchedInstrument = (item) => {
+    if (!item) return;
+    if (!instrumentByToken.has(item.token)) {
+      const updated = [
+        {
+          token: item.token,
+          symbol: item.symbol,
+          tradingSymbol: item.tradingSymbol,
+          name: item.name,
+          fallbackPrice: 0,
+          tradable: item.tradable !== false,
+        },
+        ...instruments,
+      ];
+      setInstruments(updated);
+      syncWatchlistWithBackend(updated);
+    }
+    if (item.tradable !== false) setSelectedToken(item.token);
+    setSearchQuery('');
+    setSearchResults([]);
+    setShowDropdown(false);
   };
 
-  const removeSymbolFromWatchlist = (token) => {
-    const updated = stocks.filter(s => s.token !== token);
-    setStocks(updated);
-    syncBackendWatchlist(updated);
+  const removeInstrument = (token) => {
+    const updated = instruments.filter(i => i.token !== token);
+    setInstruments(updated);
+    syncWatchlistWithBackend(updated);
   };
 
   const startMarketFeed = () => {
@@ -139,7 +205,9 @@ function App() {
       .then(data => {
         if (data.success) {
           setIsLive(true);
-          syncBackendWatchlist(stocks);
+          syncWatchlistWithBackend(instruments);
+        } else {
+          alert(`Start Feed Error: ${data.message}`);
         }
       })
       .catch(err => console.error('Start feed error:', err));
@@ -154,63 +222,169 @@ function App() {
       .catch(err => console.error('Stop feed error:', err));
   };
 
-  const getStockPrice = (token) =>
-    livePrices[token]?.price ?? stocks.find(s => s.token === token)?.price ?? 0;
+  const getStockPrice = useCallback((token) => {
+    return liveTicks[token]?.ltp ?? instrumentByToken.get(token)?.fallbackPrice ?? 0;
+  }, [liveTicks, instrumentByToken]);
 
-  const executePaperTrade = (token, q, type) => {
-    const stock = stocks.find(s => s.token === token);
-    if (!stock || q <= 0) return;
-    const p = getStockPrice(token);
-    setTrades(prev => [
-      {
-        id: Date.now(),
-        token,
-        symbol: stock.symbol,
-        type,
-        quantity: q,
-        entryPrice: p,
-        total: q * p,
-        date: new Date().toLocaleString(),
-      },
-      ...prev,
-    ]);
+  // Unified Order Execution (PAPER & LIVE)
+  const executeOrder = async ({ token, side, quantity = 1, type = 'MARKET', product = 'INTRADAY', price = 0 }) => {
+    const inst = instrumentByToken.get(token);
+    if (!inst || !inst.tradable) {
+      alert('Index instruments cannot be traded directly.');
+      return;
+    }
+
+    if (tradingMode === 'LIVE') {
+      const ok = window.confirm(
+        `⚠️ LIVE REAL-MONEY ORDER\n\nAction: ${side} ${quantity} ${inst.tradingSymbol}\nType: ${type} (${product})\n\nSend live order to Angel One?`
+      );
+      if (!ok) return;
+    }
+
+    setSubmitting(true);
+    try {
+      const currentLtp = getStockPrice(token);
+      const res = await fetch(`${API_BASE}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: tradingMode,
+          symbol: inst.symbol,
+          tradingSymbol: inst.tradingSymbol,
+          token: inst.token,
+          side,
+          orderType: type,
+          productType: product,
+          quantity: Number(quantity),
+          price: type === 'LIMIT' ? Number(price) : currentLtp,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setOrders(prev => [data.order, ...prev]);
+      } else {
+        alert(`Order Rejected: ${data.message}`);
+      }
+    } catch (err) {
+      alert(`Order Error: ${err.message}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  // Compute live Paper Trading Positions & Unrealized P&L from incoming ticks
-  const positions = Object.values(
-    trades.reduce((acc, t) => {
-      if (!acc[t.token]) {
-        acc[t.token] = { token: t.token, symbol: t.symbol, netQty: 0, netCost: 0 };
-      }
-      if (t.type === 'buy') {
-        acc[t.token].netQty += t.quantity;
-        acc[t.token].netCost += t.quantity * t.entryPrice;
-      } else {
-        acc[t.token].netQty -= t.quantity;
-        acc[t.token].netCost -= t.quantity * t.entryPrice;
-      }
-      return acc;
-    }, {})
-  ).filter(pos => pos.netQty !== 0);
+  const clearPaperOrders = async () => {
+    if (!window.confirm('Clear all Paper Trading orders and reset positions?')) return;
+    await fetch(`${API_BASE}/api/orders/paper`, { method: 'DELETE' });
+    setOrders([]);
+  };
 
-  const totalUnrealizedPnL = positions.reduce((sum, pos) => {
-    const ltp = getStockPrice(pos.token);
-    return sum + (ltp * pos.netQty - pos.netCost);
-  }, 0);
+  // Compute Net Open Positions & Real-Time Unrealized P&L
+  const positions = useMemo(() => {
+    const map = {};
+    [...orders].reverse().forEach(o => {
+      if (o.status !== 'EXECUTED') return;
+      const cur = map[o.token] || {
+        token: o.token,
+        symbol: o.symbol,
+        tradingSymbol: o.tradingSymbol,
+        netQty: 0,
+        avgPrice: 0,
+        realizedPnL: 0,
+      };
+
+      if (o.side === 'BUY') {
+        if (cur.netQty >= 0) {
+          const totalCost = cur.netQty * cur.avgPrice + o.quantity * o.executionPrice;
+          cur.netQty += o.quantity;
+          cur.avgPrice = cur.netQty > 0 ? totalCost / cur.netQty : 0;
+        } else {
+          const coverQty = Math.min(Math.abs(cur.netQty), o.quantity);
+          cur.realizedPnL += (cur.avgPrice - o.executionPrice) * coverQty;
+          cur.netQty += o.quantity;
+          if (cur.netQty > 0) cur.avgPrice = o.executionPrice;
+        }
+      } else {
+        if (cur.netQty <= 0) {
+          const totalCost = Math.abs(cur.netQty) * cur.avgPrice + o.quantity * o.executionPrice;
+          cur.netQty -= o.quantity;
+          cur.avgPrice = cur.netQty < 0 ? totalCost / Math.abs(cur.netQty) : 0;
+        } else {
+          const sellQty = Math.min(cur.netQty, o.quantity);
+          cur.realizedPnL += (o.executionPrice - cur.avgPrice) * sellQty;
+          cur.netQty -= o.quantity;
+          if (cur.netQty < 0) cur.avgPrice = o.executionPrice;
+        }
+      }
+      map[o.token] = cur;
+    });
+
+    return Object.values(map).map(pos => {
+      const ltp = getStockPrice(pos.token);
+      const unrealizedPnL =
+        pos.netQty > 0
+          ? (ltp - pos.avgPrice) * pos.netQty
+          : pos.netQty < 0
+          ? (pos.avgPrice - ltp) * Math.abs(pos.netQty)
+          : 0;
+      return {
+        ...pos,
+        ltp,
+        unrealizedPnL,
+        totalPnL: pos.realizedPnL + unrealizedPnL,
+      };
+    });
+  }, [orders, getStockPrice]);
+
+  const totalPnL = useMemo(
+    () => positions.reduce((sum, p) => sum + p.totalPnL, 0),
+    [positions]
+  );
+
+  const openPositions = useMemo(
+    () => positions.filter(p => p.netQty !== 0),
+    [positions]
+  );
 
   return (
-    <div style={{ padding: 20, maxWidth: 900, margin: '0 auto', fontFamily: 'sans-serif' }}>
+    <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto', fontFamily: 'sans-serif' }}>
       <h1>StockVelo Trading System</h1>
 
-      <div style={{ marginBottom: 15 }}>
-        <button onClick={startMarketFeed} disabled={isLive} style={{ marginRight: 10, cursor: 'pointer' }}>
+      {/* Feed Controls & Paper/Live Switch */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 15 }}>
+        <button onClick={startMarketFeed} disabled={isLive} style={{ cursor: 'pointer' }}>
           Start Live Feed
         </button>
         <button onClick={stopMarketFeed} disabled={!isLive} style={{ cursor: 'pointer' }}>
           Stop Live Feed
         </button>
+
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <strong>Mode:</strong>
+          <button
+            onClick={() => setTradingMode('PAPER')}
+            style={{
+              background: tradingMode === 'PAPER' ? '#0f766e' : '#e5e7eb',
+              color: tradingMode === 'PAPER' ? '#fff' : '#111',
+              border: 'none', padding: '6px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            PAPER
+          </button>
+          <button
+            onClick={() => setTradingMode('LIVE')}
+            style={{
+              background: tradingMode === 'LIVE' ? '#c62828' : '#e5e7eb',
+              color: tradingMode === 'LIVE' ? '#fff' : '#111',
+              border: 'none', padding: '6px 12px', borderRadius: 4, cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            LIVE (Real Money)
+          </button>
+        </div>
       </div>
 
+      {/* Navigation Tabs */}
       {['home', 'watchlist', 'trade', 'history'].map(t => (
         <button
           key={t}
@@ -222,63 +396,200 @@ function App() {
       ))}
 
       <div style={{ marginTop: 20, padding: 15, background: '#f5f6f8', borderRadius: 6 }}>
-        {isLive ? (
-          <p>🟡 Live data enabled ({marketConnected ? 'WebSocket Connected' : 'Connecting...'})</p>
-        ) : (
-          <p>🟢 Simulated / Last Cached Snapshot</p>
-        )}
+        {/* Status & Total P&L Bar */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <span>
+            {isLive
+              ? `🟡 Live Stream (${marketConnected ? 'Connected' : 'Connecting...'})`
+              : '🟢 Simulated / Cached Snapshot'}
+          </span>
+          <strong>
+            Total {tradingMode} P&L:{' '}
+            <span style={{ color: totalPnL >= 0 ? '#0f766e' : '#c62828' }}>
+              {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toFixed(2)}
+            </span>
+          </strong>
+        </div>
         {wsError && <p style={{ color: 'red' }}>{wsError}</p>}
 
-        {/* 1. HOME: Mode 2 Quote Metrics + Buy/Sell Order Pressure Bar */}
+        {/* Active Holdings Summary Strip */}
+        {openPositions.length > 0 && (
+          <div style={{ marginBottom: 14, padding: 10, background: '#eef6ff', borderRadius: 6, border: '1px solid #b6d4fe' }}>
+            <strong>Active {tradingMode} Holdings:</strong>
+            {openPositions.map(pos => (
+              <span key={pos.token} style={{ marginLeft: 12 }}>
+                {pos.symbol}: <strong>{pos.netQty} qty</strong> @ ₹{pos.avgPrice.toFixed(2)} (
+                <span style={{ color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828', fontWeight: 600 }}>
+                  {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)}
+                </span>)
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Global NSE Scrip Master Autocomplete Search Bar (Home & Watchlist) */}
+        {(tab === 'home' || tab === 'watchlist') && (
+          <div style={{ position: 'relative', marginBottom: 16 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
+                onBlur={() => setTimeout(() => setShowDropdown(false), 180)}
+                onChange={e => setSearchQuery(e.target.value)}
+                onKeyDown={e => {
+                  if (!showDropdown || searchResults.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightIndex(i => (i + 1) % searchResults.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightIndex(i => (i - 1 + searchResults.length) % searchResults.length);
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addSearchedInstrument(searchResults[highlightIndex]);
+                  } else if (e.key === 'Escape') {
+                    setShowDropdown(false);
+                  }
+                }}
+                placeholder="🔍 Type to autocomplete NSE stocks (e.g., WIPRO, ZOMATO, TATAPOWER, BAJFINANCE)..."
+                style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #bbb', boxSizing: 'border-box' }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    setShowDropdown(false);
+                  }}
+                  style={{ padding: '0 12px', cursor: 'pointer' }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {searching && <small style={{ color: '#666' }}>Searching NSE catalog...</small>}
+
+            {showDropdown && searchResults.length > 0 && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 30,
+                  background: '#fff',
+                  border: '1px solid #ccc',
+                  borderRadius: 6,
+                  maxHeight: 260,
+                  overflowY: 'auto',
+                  boxShadow: '0 6px 16px rgba(0,0,0,0.12)',
+                }}
+              >
+                {searchResults.map((item, idx) => {
+                  const alreadyAdded = instrumentByToken.has(item.token);
+                  const isHighlighted = idx === highlightIndex;
+                  return (
+                    <div
+                      key={item.token}
+                      onMouseEnter={() => setHighlightIndex(idx)}
+                      onMouseDown={() => addSearchedInstrument(item)}
+                      style={{
+                        padding: '9px 12px',
+                        borderBottom: '1px solid #eee',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        background: isHighlighted ? '#eef6ff' : '#fff',
+                      }}
+                    >
+                      <span>
+                        <strong>{item.symbol}</strong> <small style={{ color: '#666' }}>({item.tradingSymbol})</small> — {item.name}
+                      </span>
+                      <span style={{ color: alreadyAdded ? '#666' : '#0f766e', fontWeight: 600, fontSize: 12 }}>
+                        {alreadyAdded ? '✓ In List' : `+ Add & Subscribe (${item.token})`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* HOME TAB */}
         {tab === 'home' && (
           <div>
-            <h3>NSE Market Dashboard</h3>
-            {stocks.map(s => {
-              const live = livePrices[s.token];
-              const price = getStockPrice(s.token);
-              const isPos = (live?.change || 0) >= 0;
-              const totalBook = (live?.totalBuyQty || 0) + (live?.totalSellQty || 0);
-              const buyPct = totalBook > 0 ? (live.totalBuyQty / totalBook) * 100 : 50;
+            <h3>NSE Market Dashboard ({instruments.length} Instruments)</h3>
+            {instruments.map(inst => {
+              const tick = liveTicks[inst.token];
+              const price = getStockPrice(inst.token);
+              const change = tick?.change ?? 0;
+              const pctChange = tick?.pctChange ?? 0;
+              const isPos = change >= 0;
+              const totalBook = (tick?.totalBuyQty || 0) + (tick?.totalSellQty || 0);
+              const buyPct = totalBook > 0 ? (tick.totalBuyQty / totalBook) * 100 : 50;
 
               return (
-                <div key={s.token} style={{ marginBottom: 12, padding: 14, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+                <div key={inst.token} style={{ marginBottom: 12, padding: 14, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <strong>{s.symbol}</strong> ({s.token}):
+                    <strong>{inst.symbol}</strong> <small>({inst.token})</small>:
                     <span style={{ fontSize: 16, fontWeight: 'bold' }}>₹{price.toFixed(2)}</span>
-                    {live && (
+                    {tick && (
                       <span style={{ color: isPos ? '#0f766e' : '#c62828', fontWeight: 600 }}>
-                        {isPos ? '+' : ''}{live.change.toFixed(2)} ({isPos ? '+' : ''}{live.pctChange.toFixed(2)}%)
+                        {isPos ? '+' : ''}{change.toFixed(2)} ({isPos ? '+' : ''}{pctChange.toFixed(2)}%)
                       </span>
                     )}
-                    <button onClick={() => executePaperTrade(s.token, 1, 'buy')} style={{ marginLeft: 'auto', marginRight: 5 }}>Buy</button>
-                    <button onClick={() => executePaperTrade(s.token, 1, 'sell')}>Sell</button>
+                    {inst.tradable ? (
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                        <button
+                          disabled={submitting}
+                          onClick={() => executeOrder({ token: inst.token, side: 'BUY', quantity: 1 })}
+                        >
+                          Buy 1
+                        </button>
+                        <button
+                          disabled={submitting}
+                          onClick={() => executeOrder({ token: inst.token, side: 'SELL', quantity: 1 })}
+                        >
+                          Sell 1
+                        </button>
+                      </div>
+                    ) : (
+                      <span style={{ marginLeft: 'auto', fontSize: 12, color: '#888' }}>Index Only</span>
+                    )}
                   </div>
 
-                  {live && (
+                  {tick && (
                     <>
                       <div style={{ marginTop: 8, fontSize: 12, color: '#444' }}>
-                        <strong>O:</strong> ₹{live.open?.toFixed(2)} | <strong>H:</strong> ₹{live.high?.toFixed(2)} |{' '}
-                        <strong>L:</strong> ₹{live.low?.toFixed(2)} | <strong>VWAP:</strong> ₹{live.vwap?.toFixed(2)} |{' '}
-                        <strong>Vol:</strong> {live.volume?.toLocaleString('en-IN')}
-                        <span style={{ marginLeft: 8, color: '#888' }}>(Updated: {live.timestamp})</span>
+                        <strong>O:</strong> ₹{tick.open?.toFixed(2)} | <strong>H:</strong> ₹{tick.high?.toFixed(2)} |{' '}
+                        <strong>L:</strong> ₹{tick.low?.toFixed(2)} | <strong>VWAP:</strong> ₹{tick.vwap?.toFixed(2)} |{' '}
+                        <strong>Vol:</strong> {tick.volume?.toLocaleString('en-IN')}
+                        <span style={{ marginLeft: 8, color: '#888' }}>(Updated: {tick.timestamp})</span>
                       </div>
 
-                      <div style={{ marginTop: 8 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
-                          <span style={{ color: '#0f766e', fontWeight: 600 }}>
-                            Buy: {live.totalBuyQty.toLocaleString('en-IN')} ({buyPct.toFixed(1)}%)
-                          </span>
-                          <span style={{ color: '#555' }}>
-                            Imbalance: {live.buySellImbalance > 0 ? '+' : ''}{live.buySellImbalance.toFixed(1)}%
-                          </span>
-                          <span style={{ color: '#c62828', fontWeight: 600 }}>
-                            Sell: {live.totalSellQty.toLocaleString('en-IN')} ({(100 - buyPct).toFixed(1)}%)
-                          </span>
+                      {inst.tradable && (
+                        <div style={{ marginTop: 8 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                            <span style={{ color: '#0f766e', fontWeight: 600 }}>
+                              Buy: {(tick.totalBuyQty || 0).toLocaleString('en-IN')} ({buyPct.toFixed(1)}%)
+                            </span>
+                            <span style={{ color: '#555' }}>
+                              Imbalance: {(tick.buySellImbalance || 0) > 0 ? '+' : ''}{(tick.buySellImbalance || 0).toFixed(1)}%
+                            </span>
+                            <span style={{ color: '#c62828', fontWeight: 600 }}>
+                              Sell: {(tick.totalSellQty || 0).toLocaleString('en-IN')} ({(100 - buyPct).toFixed(1)}%)
+                            </span>
+                          </div>
+                          <div style={{ height: 6, width: '100%', background: '#c62828', borderRadius: 4, overflow: 'hidden' }}>
+                            <div style={{ height: '100%', width: `${buyPct}%`, background: '#0f766e', transition: 'width 0.3s ease' }} />
+                          </div>
                         </div>
-                        <div style={{ height: 7, width: '100%', background: '#c62828', borderRadius: 4, overflow: 'hidden' }}>
-                          <div style={{ height: '100%', width: `${buyPct}%`, background: '#0f766e', transition: 'width 0.3s ease' }} />
-                        </div>
-                      </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -287,91 +598,138 @@ function App() {
           </div>
         )}
 
-        {/* 2. WATCHLIST: Add / Remove NSE Tokens Dynamically */}
+        {/* WATCHLIST TAB */}
         {tab === 'watchlist' && (
           <div>
-            <h3>Dynamic NSE Watchlist</h3>
-            <form onSubmit={addSymbolToWatchlist} style={{ marginBottom: 12 }}>
-              <input
-                value={newSymbol}
-                onChange={e => setNewSymbol(e.target.value)}
-                placeholder="Symbol (e.g., INFY)"
-                style={{ marginRight: 6 }}
-              />
-              <input
-                value={newToken}
-                onChange={e => setNewToken(e.target.value)}
-                placeholder="NSE Token (e.g., 1594)"
-                style={{ marginRight: 6 }}
-              />
-              <button type="submit">Add & Subscribe</button>
-            </form>
-            {stocks.map(s => (
-              <div key={s.token} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #ddd' }}>
-                <span><strong>{s.symbol}</strong> (Token: {s.token}) — ₹{getStockPrice(s.token).toFixed(2)}</span>
-                <button onClick={() => removeSymbolFromWatchlist(s.token)}>Unsubscribe</button>
+            <h3>Active Subscribed Instruments ({instruments.length})</h3>
+            {instruments.map(inst => (
+              <div key={inst.token} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #ddd' }}>
+                <span>
+                  <strong>{inst.symbol}</strong> ({inst.name}) — Token: {inst.token} — ₹{getStockPrice(inst.token).toFixed(2)}
+                </span>
+                <button onClick={() => removeInstrument(inst.token)}>Unsubscribe</button>
               </div>
             ))}
           </div>
         )}
 
-        {/* 3. TRADE: Paper Trading Order Ticket + Live Unrealized P&L */}
+        {/* TRADE TAB */}
         {tab === 'trade' && (
           <div>
-            <h3>Paper Trading Desk</h3>
-            <div style={{ marginBottom: 15 }}>
-              <select value={selectedToken} onChange={e => setSelectedToken(e.target.value)} style={{ marginRight: 6 }}>
-                {stocks.map(s => (
-                  <option key={s.token} value={s.token}>{s.symbol} (₹{getStockPrice(s.token).toFixed(2)})</option>
+            <h3>{tradingMode} Order Ticket & Positions</h3>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 15 }}>
+              <select value={selectedToken} onChange={e => setSelectedToken(e.target.value)}>
+                {instruments.filter(i => i.tradable).map(i => (
+                  <option key={i.token} value={i.token}>
+                    {i.symbol} (₹{getStockPrice(i.token).toFixed(2)})
+                  </option>
                 ))}
               </select>
+
+              <select value={orderType} onChange={e => setOrderType(e.target.value)}>
+                <option value="MARKET">MARKET</option>
+                <option value="LIMIT">LIMIT</option>
+              </select>
+
+              <select value={productType} onChange={e => setProductType(e.target.value)}>
+                <option value="INTRADAY">INTRADAY</option>
+                <option value="DELIVERY">DELIVERY</option>
+              </select>
+
               <input
                 type="number"
                 min="1"
                 value={tradeQty}
                 onChange={e => setTradeQty(Number(e.target.value))}
-                style={{ marginRight: 6, width: 70 }}
+                placeholder="Qty"
+                style={{ width: 70 }}
               />
-              <button onClick={() => executePaperTrade(selectedToken, tradeQty, 'buy')} style={{ marginRight: 6 }}>Buy</button>
-              <button onClick={() => executePaperTrade(selectedToken, tradeQty, 'sell')}>Sell</button>
+
+              {orderType === 'LIMIT' && (
+                <input
+                  type="number"
+                  step="0.05"
+                  value={limitPrice}
+                  onChange={e => setLimitPrice(e.target.value)}
+                  placeholder="Limit Price"
+                  style={{ width: 100 }}
+                />
+              )}
+
+              <button
+                disabled={submitting}
+                onClick={() => executeOrder({
+                  token: selectedToken,
+                  side: 'BUY',
+                  quantity: tradeQty,
+                  type: orderType,
+                  product: productType,
+                  price: limitPrice,
+                })}
+              >
+                Buy ({tradingMode})
+              </button>
+
+              <button
+                disabled={submitting}
+                onClick={() => executeOrder({
+                  token: selectedToken,
+                  side: 'SELL',
+                  quantity: tradeQty,
+                  type: orderType,
+                  product: productType,
+                  price: limitPrice,
+                })}
+              >
+                Sell ({tradingMode})
+              </button>
             </div>
 
-            <h4>
-              Open Positions — Total Unrealized P&L:{' '}
-              <span style={{ color: totalUnrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
-                {totalUnrealizedPnL >= 0 ? '+' : ''}₹{totalUnrealizedPnL.toFixed(2)}
-              </span>
-            </h4>
-            {positions.length === 0 ? (
-              <p>No open paper positions.</p>
+            <h4>Open Positions ({openPositions.length})</h4>
+            {openPositions.length === 0 ? (
+              <p>No open {tradingMode} positions.</p>
             ) : (
-              positions.map(pos => {
-                const ltp = getStockPrice(pos.token);
-                const avgPrice = Math.abs(pos.netCost / pos.netQty);
-                const pnl = ltp * pos.netQty - pos.netCost;
-                return (
-                  <div key={pos.token} style={{ padding: 8, background: '#fff', marginBottom: 6, borderRadius: 4 }}>
-                    <strong>{pos.symbol}</strong> | Net Qty: {pos.netQty} | Avg: ₹{avgPrice.toFixed(2)} | LTP: ₹{ltp.toFixed(2)} |{' '}
-                    <strong style={{ color: pnl >= 0 ? '#0f766e' : '#c62828' }}>
-                      P&L: {pnl >= 0 ? '+' : ''}₹{pnl.toFixed(2)}
+              openPositions.map(pos => (
+                <div key={pos.token} style={{ padding: 10, background: '#fff', marginBottom: 6, borderRadius: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>
+                    <strong>{pos.symbol}</strong> | Net Qty: {pos.netQty} | Avg: ₹{pos.avgPrice.toFixed(2)} | LTP: ₹{pos.ltp.toFixed(2)} |{' '}
+                    <strong style={{ color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
+                      Unrealized P&L: {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)}
                     </strong>
-                  </div>
-                );
-              })
+                  </span>
+                  <button
+                    disabled={submitting}
+                    onClick={() => executeOrder({
+                      token: pos.token,
+                      side: pos.netQty > 0 ? 'SELL' : 'BUY',
+                      quantity: Math.abs(pos.netQty),
+                    })}
+                  >
+                    Square Off
+                  </button>
+                </div>
+              ))
             )}
           </div>
         )}
 
-        {/* 4. HISTORY: Executed Paper Trades Log */}
+        {/* HISTORY TAB */}
         {tab === 'history' && (
           <div>
-            <h3>Paper Trade History ({trades.length})</h3>
-            {trades.length === 0 ? (
-              <p>No trades executed yet.</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3>{tradingMode} Order History ({orders.length})</h3>
+              {tradingMode === 'PAPER' && orders.length > 0 && (
+                <button onClick={clearPaperOrders}>Reset Paper Orders</button>
+              )}
+            </div>
+            {orders.length === 0 ? (
+              <p>No {tradingMode} orders recorded yet.</p>
             ) : (
-              trades.map(t => (
-                <div key={t.id} style={{ padding: '6px 0', borderBottom: '1px solid #ddd' }}>
-                  {t.date} — <strong>{t.type.toUpperCase()}</strong> {t.quantity} {t.symbol} @ ₹{t.entryPrice.toFixed(2)} (Total: ₹{t.total.toFixed(2)})
+              orders.map(o => (
+                <div key={o._id} style={{ padding: '8px 0', borderBottom: '1px solid #ddd' }}>
+                  [{o.mode}] {new Date(o.timestamp).toLocaleString()} —{' '}
+                  <strong>{o.side}</strong> {o.quantity} {o.symbol} @ ₹{o.executionPrice.toFixed(2)}{' '}
+                  ({o.orderType} / {o.productType}) — <em>{o.status}</em>
                 </div>
               ))
             )}
