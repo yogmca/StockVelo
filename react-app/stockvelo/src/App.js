@@ -5,19 +5,19 @@ const initialInstruments = [
   { token: '99926000', symbol: 'NIFTY 50', tradingSymbol: 'NIFTY', name: 'Nifty 50 Index', fallbackPrice: 25698.90, tradable: false },
   { token: '3045', symbol: 'SBIN', tradingSymbol: 'SBIN-EQ', name: 'State Bank of India', fallbackPrice: 1126.90, tradable: true },
   { token: '2885', symbol: 'RELIANCE', tradingSymbol: 'RELIANCE-EQ', name: 'Reliance Industries', fallbackPrice: 1341.60, tradable: true },
-  { token: '11536', symbol: 'TCS', tradingSymbol: 'TCS-EQ', name: 'Tata Consultancy Services', fallbackPrice: 0, tradable: true },
-  { token: '1594', symbol: 'INFY', tradingSymbol: 'INFY-EQ', name: 'Infosys Ltd', fallbackPrice: 0, tradable: true },
-  { token: '1333', symbol: 'HDFCBANK', tradingSymbol: 'HDFCBANK-EQ', name: 'HDFC Bank Ltd', fallbackPrice: 0, tradable: true },
-  { token: '4963', symbol: 'ICICIBANK', tradingSymbol: 'ICICIBANK-EQ', name: 'ICICI Bank Ltd', fallbackPrice: 0, tradable: true },
-  { token: '10604', symbol: 'BHARTIARTL', tradingSymbol: 'BHARTIARTL-EQ', name: 'Bharti Airtel Ltd', fallbackPrice: 0, tradable: true },
-  { token: '1660', symbol: 'ITC', tradingSymbol: 'ITC-EQ', name: 'ITC Ltd', fallbackPrice: 0, tradable: true },
-  { token: '11483', symbol: 'LT', tradingSymbol: 'LT-EQ', name: 'Larsen & Toubro Ltd', fallbackPrice: 0, tradable: true },
-  { token: '5900', symbol: 'AXISBANK', tradingSymbol: 'AXISBANK-EQ', name: 'Axis Bank Ltd', fallbackPrice: 0, tradable: true },
-  { token: '3456', symbol: 'TATAMOTORS', tradingSymbol: 'TATAMOTORS-EQ', name: 'Tata Motors Ltd', fallbackPrice: 0, tradable: true },
+  { token: '11536', symbol: 'TCS', tradingSymbol: 'TCS-EQ', name: 'Tata Consultancy Services', fallbackPrice: 3890.00, tradable: true },
+  { token: '1594', symbol: 'INFY', tradingSymbol: 'INFY-EQ', name: 'Infosys Ltd', fallbackPrice: 1865.00, tradable: true },
+  { token: '1333', symbol: 'HDFCBANK', tradingSymbol: 'HDFCBANK-EQ', name: 'HDFC Bank Ltd', fallbackPrice: 1740.00, tradable: true },
+  { token: '4963', symbol: 'ICICIBANK', tradingSymbol: 'ICICIBANK-EQ', name: 'ICICI Bank Ltd', fallbackPrice: 1295.00, tradable: true },
+  { token: '10604', symbol: 'BHARTIARTL', tradingSymbol: 'BHARTIARTL-EQ', name: 'Bharti Airtel Ltd', fallbackPrice: 1620.00, tradable: true },
+  { token: '1660', symbol: 'ITC', tradingSymbol: 'ITC-EQ', name: 'ITC Ltd', fallbackPrice: 478.00, tradable: true },
+  { token: '11483', symbol: 'LT', tradingSymbol: 'LT-EQ', name: 'Larsen & Toubro Ltd', fallbackPrice: 3680.00, tradable: true },
+  { token: '5900', symbol: 'AXISBANK', tradingSymbol: 'AXISBANK-EQ', name: 'Axis Bank Ltd', fallbackPrice: 1165.00, tradable: true },
+  { token: '3456', symbol: 'TATAMOTORS', tradingSymbol: 'TATAMOTORS-EQ', name: 'Tata Motors Ltd', fallbackPrice: 795.00, tradable: true },
 ];
 
 const API_BASE = 'http://localhost:4000';
-const PAGE_SIZE = 5; // Number of items loaded per scroll batch
+const PAGE_SIZE = 6;
 
 function useWebSocket(url, isLive, onTick) {
   const [isConnected, setIsConnected] = useState(false);
@@ -79,7 +79,7 @@ function useWebSocket(url, isLive, onTick) {
 }
 
 function App() {
-  const [tab, setTab] = useState('home'); // 'home' | 'watchlist' | 'trade' | 'positions' | 'history'
+  const [tab, setTab] = useState('home'); // 'home' | 'watchlist' | 'trade' | 'positions' | 'strategy' | 'history'
   const [tradingMode, setTradingMode] = useState('PAPER'); // 'PAPER' | 'LIVE'
   const [instruments, setInstruments] = useState(initialInstruments);
   const [orders, setOrders] = useState([]);
@@ -87,7 +87,7 @@ function App() {
   const [liveTicks, setLiveTicks] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
-  // Dynamic Scroller State (renders in chunks as user scrolls down)
+  // Dynamic Scroller State
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const scrollContainerRef = useRef(null);
@@ -100,19 +100,37 @@ function App() {
   const [showDropdown, setShowDropdown] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
 
-  // Order Ticket State
+  // Manual Order Ticket State
   const [selectedToken, setSelectedToken] = useState('3045');
   const [tradeQty, setTradeQty] = useState(1);
   const [orderType, setOrderType] = useState('MARKET');
   const [productType, setProductType] = useState('INTRADAY');
   const [limitPrice, setLimitPrice] = useState('');
 
+  // Automated Strategy Engine State
+  const [algoEnabled, setAlgoEnabled] = useState(false);
+  const [algoConfig, setAlgoConfig] = useState({
+    entryRule: 'VWAP_BREAKOUT',
+    entryThresholdPct: 0.25,
+    minBuyImbalancePct: 5,
+    targetProfitPct: 1.5,
+    trailingStopPct: 0.75,
+    hardStopLossPct: 1.0,
+    maxCapitalPerTrade: 15000,
+    portfolioProfitLock: 2500,
+    selectedTokens: ['3045', '2885', '11536', '1594'],
+  });
+  const [algoLogs, setAlgoLogs] = useState([]);
+
+  const peakPriceByTokenRef = useRef({});
+  const cooldownUntilRef = useRef({});
+  const inFlightTokensRef = useRef(new Set());
+
   const instrumentByToken = useMemo(
     () => new Map(instruments.map(i => [i.token, i])),
     [instruments]
   );
 
-  // Reset scroller chunk size when switching between home/watchlist
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
     if (scrollContainerRef.current) {
@@ -120,7 +138,6 @@ function App() {
     }
   }, [tab]);
 
-  // IntersectionObserver for smooth dynamic loading inside the scroller
   useEffect(() => {
     if (tab !== 'home' && tab !== 'watchlist') return;
     const container = scrollContainerRef.current;
@@ -129,8 +146,7 @@ function App() {
 
     const observer = new IntersectionObserver(
       (entries) => {
-        const first = entries[0];
-        if (first.isIntersecting && visibleCount < instruments.length && !isLoadingMore) {
+        if (entries[0].isIntersecting && visibleCount < instruments.length && !isLoadingMore) {
           setIsLoadingMore(true);
           setTimeout(() => {
             setVisibleCount(prev => Math.min(prev + PAGE_SIZE, instruments.length));
@@ -145,7 +161,6 @@ function App() {
     return () => observer.disconnect();
   }, [tab, visibleCount, instruments.length, isLoadingMore]);
 
-  // Load persisted orders whenever tradingMode switches
   const fetchOrders = useCallback(async (mode) => {
     try {
       const res = await fetch(`${API_BASE}/api/orders?mode=${mode}`);
@@ -160,7 +175,6 @@ function App() {
     fetchOrders(tradingMode);
   }, [tradingMode, fetchOrders]);
 
-  // Instant Debounced Autocomplete Search
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) {
@@ -262,26 +276,53 @@ function App() {
       .catch(err => console.error('Stop feed error:', err));
   };
 
-  const getStockPrice = useCallback((token) => {
-    return liveTicks[token]?.ltp ?? instrumentByToken.get(token)?.fallbackPrice ?? 0;
-  }, [liveTicks, instrumentByToken]);
+  const lastOrderPriceByToken = useMemo(() => {
+    const map = new Map();
+    orders.forEach(o => {
+      if (!map.has(o.token) && o.executionPrice > 0) {
+        map.set(o.token, o.executionPrice);
+      }
+    });
+    return map;
+  }, [orders]);
 
-  // Unified Order Execution (PAPER & LIVE)
-  const executeOrder = async ({ token, side, quantity = 1, type = 'MARKET', product = 'INTRADAY', price = 0 }) => {
+  const getStockPrice = useCallback((token) => {
+    if (liveTicks[token]?.ltp > 0) return liveTicks[token].ltp;
+    const fallback = instrumentByToken.get(token)?.fallbackPrice;
+    if (fallback > 0) return fallback;
+    return lastOrderPriceByToken.get(token) ?? 0;
+  }, [liveTicks, instrumentByToken, lastOrderPriceByToken]);
+
+  const appendAlgoLog = useCallback((message, type = 'INFO') => {
+    setAlgoLogs(prev => [
+      { id: `${Date.now()}_${Math.random()}`, time: new Date().toLocaleTimeString(), type, message },
+      ...prev.slice(0, 49),
+    ]);
+  }, []);
+
+  const executeOrder = useCallback(async ({
+    token,
+    side,
+    quantity = 1,
+    type = 'MARKET',
+    product = 'INTRADAY',
+    price = 0,
+    isAuto = false,
+  }) => {
     const inst = instrumentByToken.get(token);
     if (!inst || !inst.tradable) {
-      alert('Index instruments cannot be traded directly.');
-      return;
+      if (!isAuto) alert('Index instruments cannot be traded directly.');
+      return false;
     }
 
-    if (tradingMode === 'LIVE') {
+    if (tradingMode === 'LIVE' && !isAuto) {
       const ok = window.confirm(
         `⚠️ LIVE REAL-MONEY ORDER\n\nAction: ${side} ${quantity} ${inst.tradingSymbol}\nType: ${type} (${product})\n\nSend live order to Angel One?`
       );
-      if (!ok) return;
+      if (!ok) return false;
     }
 
-    setSubmitting(true);
+    if (!isAuto) setSubmitting(true);
     try {
       const currentLtp = getStockPrice(token);
       const res = await fetch(`${API_BASE}/api/orders`, {
@@ -303,35 +344,21 @@ function App() {
       const data = await res.json();
       if (data.success) {
         setOrders(prev => [data.order, ...prev]);
+        return true;
       } else {
-        alert(`Order Rejected: ${data.message}`);
+        if (isAuto) appendAlgoLog(`Rejected ${side} ${inst.symbol}: ${data.message}`, 'ERROR');
+        else alert(`Order Rejected: ${data.message}`);
+        return false;
       }
     } catch (err) {
-      alert(`Order Error: ${err.message}`);
+      if (isAuto) appendAlgoLog(`Error ${side} ${inst.symbol}: ${err.message}`, 'ERROR');
+      else alert(`Order Error: ${err.message}`);
+      return false;
     } finally {
-      setSubmitting(false);
+      if (!isAuto) setSubmitting(false);
     }
-  };
+  }, [instrumentByToken, tradingMode, getStockPrice, appendAlgoLog]);
 
-  const squareOffAll = async () => {
-    if (openPositions.length === 0) return;
-    if (!window.confirm(`Square off all ${openPositions.length} open ${tradingMode} positions?`)) return;
-    for (const pos of openPositions) {
-      await executeOrder({
-        token: pos.token,
-        side: pos.netQty > 0 ? 'SELL' : 'BUY',
-        quantity: Math.abs(pos.netQty),
-      });
-    }
-  };
-
-  const clearPaperOrders = async () => {
-    if (!window.confirm('Clear all Paper Trading orders and reset positions?')) return;
-    await fetch(`${API_BASE}/api/orders/paper`, { method: 'DELETE' });
-    setOrders([]);
-  };
-
-  // Compute Net Open & Closed Positions + Realized & Unrealized P&L
   const positions = useMemo(() => {
     const map = {};
     [...orders].reverse().forEach(o => {
@@ -381,16 +408,23 @@ function App() {
           : 0;
       const investedValue = Math.abs(pos.netQty) * pos.avgPrice;
       const currentValue = Math.abs(pos.netQty) * ltp;
+      const gainPct = investedValue > 0 ? (unrealizedPnL / investedValue) * 100 : 0;
       return {
         ...pos,
         ltp,
         investedValue,
         currentValue,
         unrealizedPnL,
+        gainPct,
         totalPnL: pos.realizedPnL + unrealizedPnL,
       };
     });
   }, [orders, getStockPrice]);
+
+  const openPositions = useMemo(
+    () => positions.filter(p => p.netQty !== 0),
+    [positions]
+  );
 
   const totalRealizedPnL = useMemo(
     () => positions.reduce((sum, p) => sum + p.realizedPnL, 0),
@@ -402,12 +436,183 @@ function App() {
     [positions]
   );
 
+  const totalHoldingsInvested = useMemo(
+    () => openPositions.reduce((sum, p) => sum + p.investedValue, 0),
+    [openPositions]
+  );
+
+  const totalHoldingsCurrent = useMemo(
+    () => openPositions.reduce((sum, p) => sum + p.currentValue, 0),
+    [openPositions]
+  );
+
   const totalPnL = totalRealizedPnL + totalUnrealizedPnL;
 
-  const openPositions = useMemo(
-    () => positions.filter(p => p.netQty !== 0),
-    [positions]
-  );
+  const squareOffAll = useCallback(async (isAuto = false) => {
+    if (openPositions.length === 0) return;
+    if (!isAuto && !window.confirm(`Square off all ${openPositions.length} open ${tradingMode} positions?`)) return;
+    for (const pos of openPositions) {
+      await executeOrder({
+        token: pos.token,
+        side: pos.netQty > 0 ? 'SELL' : 'BUY',
+        quantity: Math.abs(pos.netQty),
+        isAuto,
+      });
+    }
+  }, [openPositions, tradingMode, executeOrder]);
+
+  // Automated Strategy Loop
+  useEffect(() => {
+    if (!algoEnabled) return;
+
+    const now = Date.now();
+    const openByToken = new Map(openPositions.map(p => [p.token, p]));
+
+    if (
+      algoConfig.portfolioProfitLock > 0 &&
+      openPositions.length > 0 &&
+      totalUnrealizedPnL >= algoConfig.portfolioProfitLock
+    ) {
+      appendAlgoLog(
+        `🎯 Portfolio Profit Lock triggered (+₹${totalUnrealizedPnL.toFixed(2)} >= ₹${algoConfig.portfolioProfitLock}). Booking all profits!`,
+        'SELL'
+      );
+      squareOffAll(true);
+      return;
+    }
+
+    algoConfig.selectedTokens.forEach(async (token) => {
+      if (inFlightTokensRef.current.has(token)) return;
+      if ((cooldownUntilRef.current[token] || 0) > now) return;
+
+      const inst = instrumentByToken.get(token);
+      if (!inst || !inst.tradable) return;
+
+      const tick = liveTicks[token];
+      const ltp = tick?.ltp ?? inst.fallbackPrice ?? 0;
+      if (!ltp || ltp <= 0) return;
+
+      const pos = openByToken.get(token);
+
+      if (pos && pos.netQty > 0) {
+        const prevPeak = peakPriceByTokenRef.current[token] || pos.avgPrice;
+        const newPeak = Math.max(prevPeak, ltp);
+        peakPriceByTokenRef.current[token] = newPeak;
+
+        const profitPct = ((ltp - pos.avgPrice) / pos.avgPrice) * 100;
+        const drawdownFromPeakPct = ((newPeak - ltp) / newPeak) * 100;
+
+        let exitReason = null;
+        if (profitPct >= algoConfig.targetProfitPct) {
+          exitReason = `Target Profit Hit (+${profitPct.toFixed(2)}% >= +${algoConfig.targetProfitPct}%)`;
+        } else if (newPeak > pos.avgPrice && drawdownFromPeakPct >= algoConfig.trailingStopPct) {
+          exitReason = `Trailing Stop Hit (-${drawdownFromPeakPct.toFixed(2)}% from peak ₹${newPeak.toFixed(2)})`;
+        } else if (profitPct <= -algoConfig.hardStopLossPct) {
+          exitReason = `Hard Stop-Loss Hit (${profitPct.toFixed(2)}% <= -${algoConfig.hardStopLossPct}%)`;
+        }
+
+        if (exitReason) {
+          inFlightTokensRef.current.add(token);
+          cooldownUntilRef.current[token] = Date.now() + 10000;
+          appendAlgoLog(`SELL ${pos.netQty} ${inst.symbol} @ ₹${ltp.toFixed(2)} — ${exitReason}`, 'SELL');
+          await executeOrder({ token, side: 'SELL', quantity: pos.netQty, isAuto: true });
+          delete peakPriceByTokenRef.current[token];
+          inFlightTokensRef.current.delete(token);
+        }
+        return;
+      }
+
+      if (!pos || pos.netQty === 0) {
+        const vwap = tick?.vwap && tick.vwap > 0 ? tick.vwap : tick?.open || ltp;
+        const imbalance = tick?.buySellImbalance ?? 0;
+        const diffFromVwapPct = ((ltp - vwap) / vwap) * 100;
+
+        const momentumMatch =
+          algoConfig.entryRule === 'VWAP_BREAKOUT' &&
+          diffFromVwapPct >= algoConfig.entryThresholdPct &&
+          imbalance >= algoConfig.minBuyImbalancePct;
+
+        const dipMatch =
+          algoConfig.entryRule === 'DIP_BUY' &&
+          diffFromVwapPct <= -algoConfig.entryThresholdPct &&
+          imbalance >= algoConfig.minBuyImbalancePct;
+
+        if (momentumMatch || dipMatch) {
+          const qty = Math.floor(algoConfig.maxCapitalPerTrade / ltp);
+          if (qty < 1) return;
+
+          inFlightTokensRef.current.add(token);
+          cooldownUntilRef.current[token] = Date.now() + 10000;
+          peakPriceByTokenRef.current[token] = ltp;
+
+          const reason = momentumMatch
+            ? `Breakout +${diffFromVwapPct.toFixed(2)}% vs VWAP (₹${vwap.toFixed(2)}), Buy Imbalance +${imbalance.toFixed(1)}%`
+            : `Dip ${diffFromVwapPct.toFixed(2)}% vs VWAP (₹${vwap.toFixed(2)}), Buy Imbalance +${imbalance.toFixed(1)}%`;
+
+          appendAlgoLog(`BUY ${qty} ${inst.symbol} @ ₹${ltp.toFixed(2)} — ${reason}`, 'BUY');
+          await executeOrder({ token, side: 'BUY', quantity: qty, isAuto: true });
+          inFlightTokensRef.current.delete(token);
+        }
+      }
+    });
+  }, [
+    algoEnabled,
+    algoConfig,
+    liveTicks,
+    openPositions,
+    totalUnrealizedPnL,
+    instrumentByToken,
+    executeOrder,
+    appendAlgoLog,
+    squareOffAll,
+  ]);
+
+  const simulateAlgoTickPulse = (deltaPct) => {
+    setLiveTicks(prev => {
+      const updated = { ...prev };
+      instruments.forEach(inst => {
+        if (!inst.tradable) return;
+        const base = prev[inst.token]?.ltp ?? inst.fallbackPrice ?? 1000;
+        const nextLtp = Number((base * (1 + deltaPct / 100)).toFixed(2));
+        const vwap = prev[inst.token]?.vwap || base;
+        updated[inst.token] = {
+          ...(prev[inst.token] || {}),
+          token: inst.token,
+          ltp: nextLtp,
+          vwap,
+          open: prev[inst.token]?.open || base,
+          high: Math.max(prev[inst.token]?.high || nextLtp, nextLtp),
+          low: Math.min(prev[inst.token]?.low || nextLtp, nextLtp),
+          change: nextLtp - base,
+          pctChange: deltaPct,
+          totalBuyQty: 85000,
+          totalSellQty: 40000,
+          buySellImbalance: 36.0,
+          timestamp: new Date().toLocaleTimeString(),
+        };
+      });
+      return updated;
+    });
+  };
+
+  const clearPaperOrders = async () => {
+    if (!window.confirm('Clear all Paper Trading orders and reset positions?')) return;
+    await fetch(`${API_BASE}/api/orders/paper`, { method: 'DELETE' });
+    peakPriceByTokenRef.current = {};
+    setOrders([]);
+  };
+
+  const toggleAlgoToken = (token) => {
+    setAlgoConfig(prev => {
+      const exists = prev.selectedTokens.includes(token);
+      return {
+        ...prev,
+        selectedTokens: exists
+          ? prev.selectedTokens.filter(t => t !== token)
+          : [...prev.selectedTokens, token],
+      };
+    });
+  };
 
   const visibleInstruments = useMemo(
     () => instruments.slice(0, visibleCount),
@@ -419,12 +624,13 @@ function App() {
     { id: 'watchlist', label: 'Watchlist' },
     { id: 'trade', label: 'Trade' },
     { id: 'positions', label: `Positions (${openPositions.length})` },
+    { id: 'strategy', label: algoEnabled ? 'Auto Strategy 🟢' : 'Auto Strategy' },
     { id: 'history', label: 'History' },
   ];
 
   return (
-    <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto', fontFamily: 'sans-serif' }}>
-      <h1>StockVelo Trading System</h1>
+    <div style={{ padding: 20, maxWidth: 1000, margin: '0 auto', fontFamily: 'sans-serif', textAlign: 'left' }}>
+      <h1 style={{ marginTop: 0 }}>StockVelo Trading System</h1>
 
       {/* Feed Controls & Paper/Live Switch */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 15 }}>
@@ -460,7 +666,7 @@ function App() {
         </div>
       </div>
 
-      {/* Navigation Tabs (Including Restored Positions Tab) */}
+      {/* Navigation Tabs */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {tabs.map(t => (
           <button
@@ -483,18 +689,24 @@ function App() {
 
       <div style={{ marginTop: 20, padding: 15, background: '#f5f6f8', borderRadius: 6 }}>
         {/* Status & Total P&L Bar */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
           <span>
             {isLive
               ? `🟡 Live Stream (${marketConnected ? 'Connected' : 'Connecting...'})`
               : '🟢 Simulated / Cached Snapshot'}
           </span>
-          <strong>
-            Total {tradingMode} P&L:{' '}
-            <span style={{ color: totalPnL >= 0 ? '#0f766e' : '#c62828' }}>
-              {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toFixed(2)}
+
+          <div style={{ display: 'flex', gap: 16 }}>
+            <span>
+              Holdings: <strong>₹{totalHoldingsCurrent.toFixed(2)}</strong>
             </span>
-          </strong>
+            <strong>
+              Total {tradingMode} P&L:{' '}
+              <span style={{ color: totalPnL >= 0 ? '#0f766e' : '#c62828' }}>
+                {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toFixed(2)}
+              </span>
+            </strong>
+          </div>
         </div>
         {wsError && <p style={{ color: 'red' }}>{wsError}</p>}
 
@@ -510,11 +722,12 @@ function App() {
               borderRadius: 6,
               border: '1px solid #b6d4fe',
               cursor: 'pointer',
+              fontSize: 13,
             }}
           >
             <strong>Active {tradingMode} Positions ({openPositions.length}):</strong>
             {openPositions.map(pos => (
-              <span key={pos.token} style={{ marginLeft: 12 }}>
+              <span key={pos.token} style={{ marginLeft: 10 }}>
                 {pos.symbol}: <strong>{pos.netQty} qty</strong> @ ₹{pos.avgPrice.toFixed(2)} (
                 <span style={{ color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828', fontWeight: 600 }}>
                   {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)}
@@ -526,7 +739,7 @@ function App() {
 
         {/* Global NSE Scrip Master Autocomplete Search Bar (Home & Watchlist) */}
         {(tab === 'home' || tab === 'watchlist') && (
-          <div style={{ position: 'relative', marginBottom: 16 }}>
+          <div style={{ position: 'relative', marginBottom: 14 }}>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 type="text"
@@ -550,7 +763,7 @@ function App() {
                   }
                 }}
                 placeholder="🔍 Type to autocomplete NSE stocks (e.g., WIPRO, ZOMATO, TATAPOWER, BAJFINANCE)..."
-                style={{ width: '100%', padding: 10, borderRadius: 6, border: '1px solid #bbb', boxSizing: 'border-box' }}
+                style={{ width: '100%', padding: 9, borderRadius: 6, border: '1px solid #bbb', boxSizing: 'border-box' }}
               />
               {searchQuery && (
                 <button
@@ -617,7 +830,7 @@ function App() {
           </div>
         )}
 
-        {/* HOME TAB WITH DYNAMIC LAZY SCROLLER */}
+        {/* 1. HOME TAB: Earlier Single-Row Layout + Red/Green Order Pressure Line + Dynamic Scroller */}
         {tab === 'home' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -630,13 +843,12 @@ function App() {
             <div
               ref={scrollContainerRef}
               style={{
-                maxHeight: 480,
+                maxHeight: 460,
                 overflowY: 'auto',
-                paddingRight: 6,
-                border: '1px solid #e0e0e0',
+                background: '#fff',
+                border: '1px solid #ddd',
                 borderRadius: 6,
-                background: '#fafafa',
-                padding: 10,
+                padding: '4px 14px',
               }}
             >
               {visibleInstruments.map(inst => {
@@ -645,74 +857,106 @@ function App() {
                 const change = tick?.change ?? 0;
                 const pctChange = tick?.pctChange ?? 0;
                 const isPos = change >= 0;
-                const totalBook = (tick?.totalBuyQty || 0) + (tick?.totalSellQty || 0);
-                const buyPct = totalBook > 0 ? (tick.totalBuyQty / totalBook) * 100 : 50;
+
+                const openVal = tick?.open ?? price;
+                const highVal = tick?.high ?? price;
+                const lowVal = tick?.low ?? price;
+                const vwapVal = tick?.vwap ?? price;
+                const volVal = tick?.volume ?? 0;
+
+                const buyQty = tick?.totalBuyQty ?? 0;
+                const sellQty = tick?.totalSellQty ?? 0;
+                const totalBook = buyQty + sellQty;
+                const buyPct = totalBook > 0 ? (buyQty / totalBook) * 100 : 50;
 
                 return (
-                  <div key={inst.token} style={{ marginBottom: 12, padding: 14, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <strong>{inst.symbol}</strong> <small>({inst.token})</small>:
-                      <span style={{ fontSize: 16, fontWeight: 'bold' }}>₹{price.toFixed(2)}</span>
-                      {tick && (
-                        <span style={{ color: isPos ? '#0f766e' : '#c62828', fontWeight: 600 }}>
+                  <div
+                    key={inst.token}
+                    style={{
+                      padding: '12px 0',
+                      borderBottom: '1px solid #eee',
+                    }}
+                  >
+                    {/* Single Horizontal Row: Symbol (Token): ₹Price +Change (%)   [Buy 1] [Sell 1] */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'nowrap',
+                        gap: 12,
+                      }}
+                    >
+                      <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <strong>{inst.symbol}</strong> ({inst.token}):{' '}
+                        <span style={{ fontWeight: 700, fontSize: 15 }}>₹{price.toFixed(2)}</span>
+                        <span style={{ marginLeft: 8, color: isPos ? '#0f766e' : '#c62828', fontWeight: 600, fontSize: 13 }}>
                           {isPos ? '+' : ''}{change.toFixed(2)} ({isPos ? '+' : ''}{pctChange.toFixed(2)}%)
                         </span>
-                      )}
+                      </div>
+
                       {inst.tradable ? (
-                        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                           <button
                             disabled={submitting}
                             onClick={() => executeOrder({ token: inst.token, side: 'BUY', quantity: 1 })}
+                            style={{ cursor: 'pointer', whiteSpace: 'nowrap', padding: '4px 10px' }}
                           >
                             Buy 1
                           </button>
                           <button
                             disabled={submitting}
                             onClick={() => executeOrder({ token: inst.token, side: 'SELL', quantity: 1 })}
+                            style={{ cursor: 'pointer', whiteSpace: 'nowrap', padding: '4px 10px' }}
                           >
                             Sell 1
                           </button>
                         </div>
                       ) : (
-                        <span style={{ marginLeft: 'auto', fontSize: 12, color: '#888' }}>Index Only</span>
+                        <span style={{ fontSize: 12, color: '#888', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                          Index Only
+                        </span>
                       )}
                     </div>
 
-                    {tick && (
-                      <>
-                        <div style={{ marginTop: 8, fontSize: 12, color: '#444' }}>
-                          <strong>O:</strong> ₹{tick.open?.toFixed(2)} | <strong>H:</strong> ₹{tick.high?.toFixed(2)} |{' '}
-                          <strong>L:</strong> ₹{tick.low?.toFixed(2)} | <strong>VWAP:</strong> ₹{tick.vwap?.toFixed(2)} |{' '}
-                          <strong>Vol:</strong> {tick.volume?.toLocaleString('en-IN')}
-                          <span style={{ marginLeft: 8, color: '#888' }}>(Updated: {tick.timestamp})</span>
-                        </div>
+                    {/* Earlier Intraday Parameters Line: O | H | L | VWAP | Vol | Updated */}
+                    <div style={{ marginTop: 6, fontSize: 12, color: '#555' }}>
+                      O: ₹{openVal.toFixed(2)} | H: ₹{highVal.toFixed(2)} | L: ₹{lowVal.toFixed(2)} |{' '}
+                      VWAP: ₹{vwapVal.toFixed(2)} | Vol: {volVal.toLocaleString('en-IN')}
+                      {tick?.timestamp ? ` | Updated: ${tick.timestamp}` : ''}
+                    </div>
 
-                        {inst.tradable && (
-                          <div style={{ marginTop: 8 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
-                              <span style={{ color: '#0f766e', fontWeight: 600 }}>
-                                Buy: {(tick.totalBuyQty || 0).toLocaleString('en-IN')} ({buyPct.toFixed(1)}%)
-                              </span>
-                              <span style={{ color: '#555' }}>
-                                Imbalance: {(tick.buySellImbalance || 0) > 0 ? '+' : ''}{(tick.buySellImbalance || 0).toFixed(1)}%
-                              </span>
-                              <span style={{ color: '#c62828', fontWeight: 600 }}>
-                                Sell: {(tick.totalSellQty || 0).toLocaleString('en-IN')} ({(100 - buyPct).toFixed(1)}%)
-                              </span>
-                            </div>
-                            <div style={{ height: 6, width: '100%', background: '#c62828', borderRadius: 4, overflow: 'hidden' }}>
-                              <div style={{ height: '100%', width: `${buyPct}%`, background: '#0f766e', transition: 'width 0.3s ease' }} />
-                            </div>
-                          </div>
-                        )}
-                      </>
+                    {/* Earlier Red / Green Buy-Sell Order Pressure Line */}
+                    {inst.tradable && (
+                      <div style={{ marginTop: 6 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                          <span style={{ color: '#0f766e', fontWeight: 600 }}>
+                            Buy: {buyQty.toLocaleString('en-IN')} ({buyPct.toFixed(1)}%)
+                          </span>
+                          <span style={{ color: '#666' }}>
+                            Imbalance: {(tick?.buySellImbalance ?? 0) > 0 ? '+' : ''}{(tick?.buySellImbalance ?? 0).toFixed(1)}%
+                          </span>
+                          <span style={{ color: '#c62828', fontWeight: 600 }}>
+                            Sell: {sellQty.toLocaleString('en-IN')} ({(100 - buyPct).toFixed(1)}%)
+                          </span>
+                        </div>
+                        <div style={{ height: 6, width: '100%', background: '#c62828', borderRadius: 3, overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              height: '100%',
+                              width: `${buyPct}%`,
+                              background: '#0f766e',
+                              transition: 'width 0.3s ease',
+                            }}
+                          />
+                        </div>
+                      </div>
                     )}
                   </div>
                 );
               })}
 
-              {/* Scroll Sentinel for Dynamic Loading */}
-              <div ref={sentinelRef} style={{ padding: 10, textAlign: 'center', color: '#666', fontSize: 13 }}>
+              <div ref={sentinelRef} style={{ padding: 10, textAlign: 'center', color: '#666', fontSize: 12 }}>
                 {isLoadingMore
                   ? '⏳ Loading more instruments...'
                   : visibleCount < instruments.length
@@ -723,7 +967,7 @@ function App() {
           </div>
         )}
 
-        {/* WATCHLIST TAB WITH DYNAMIC SCROLLER */}
+        {/* 2. WATCHLIST TAB */}
         {tab === 'watchlist' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -745,15 +989,15 @@ function App() {
               }}
             >
               {visibleInstruments.map(inst => (
-                <div key={inst.token} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #eee' }}>
+                <div key={inst.token} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #eee' }}>
                   <span>
                     <strong>{inst.symbol}</strong> ({inst.name}) — Token: {inst.token} — ₹{getStockPrice(inst.token).toFixed(2)}
                   </span>
-                  <button onClick={() => removeInstrument(inst.token)}>Unsubscribe</button>
+                  <button onClick={() => removeInstrument(inst.token)} style={{ cursor: 'pointer' }}>Unsubscribe</button>
                 </div>
               ))}
 
-              <div ref={sentinelRef} style={{ padding: 10, textAlign: 'center', color: '#666', fontSize: 13 }}>
+              <div ref={sentinelRef} style={{ padding: 10, textAlign: 'center', color: '#666', fontSize: 12 }}>
                 {isLoadingMore
                   ? '⏳ Loading more...'
                   : visibleCount < instruments.length
@@ -764,7 +1008,7 @@ function App() {
           </div>
         )}
 
-        {/* TRADE TAB */}
+        {/* 3. TRADE TAB */}
         {tab === 'trade' && (
           <div>
             <h3>{tradingMode} Order Ticket</h3>
@@ -838,7 +1082,7 @@ function App() {
           </div>
         )}
 
-        {/* DEDICATED POSITIONS TAB */}
+        {/* 4. POSITIONS TAB */}
         {tab === 'positions' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -846,7 +1090,7 @@ function App() {
               {openPositions.length > 0 && (
                 <button
                   disabled={submitting}
-                  onClick={squareOffAll}
+                  onClick={() => squareOffAll(false)}
                   style={{ background: '#c62828', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4, cursor: 'pointer' }}
                 >
                   Square Off All
@@ -854,8 +1098,11 @@ function App() {
               )}
             </div>
 
-            {/* P&L Summary Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+              <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+                <div style={{ fontSize: 12, color: '#666' }}>Holdings Value</div>
+                <strong style={{ fontSize: 16 }}>₹{totalHoldingsCurrent.toFixed(2)}</strong>
+              </div>
               <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
                 <div style={{ fontSize: 12, color: '#666' }}>Unrealized MTM P&L</div>
                 <strong style={{ fontSize: 16, color: totalUnrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
@@ -877,7 +1124,7 @@ function App() {
             </div>
 
             {positions.length === 0 ? (
-              <p>No {tradingMode} positions yet. Place a Buy or Sell order from Home or Trade.</p>
+              <p>No {tradingMode} positions yet. Place a Buy or Sell order or enable Auto Strategy.</p>
             ) : (
               <div style={{ maxHeight: 400, overflowY: 'auto' }}>
                 {positions.map(pos => {
@@ -914,9 +1161,9 @@ function App() {
                         </div>
                         <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
                           Avg: ₹{pos.avgPrice.toFixed(2)} | LTP: ₹{pos.ltp.toFixed(2)} |{' '}
-                          Realized: <span style={{ color: pos.realizedPnL >= 0 ? '#0f766e' : '#c62828' }}>₹{pos.realizedPnL.toFixed(2)}</span> |{' '}
+                          Value: ₹{pos.currentValue.toFixed(2)} |{' '}
                           Unrealized: <strong style={{ color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828' }}>
-                            {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)}
+                            {pos.unrealizedPnL >= 0 ? '+' : ''}₹{pos.unrealizedPnL.toFixed(2)} ({pos.gainPct >= 0 ? '+' : ''}{pos.gainPct.toFixed(2)}%)
                           </strong>
                         </div>
                       </div>
@@ -941,7 +1188,219 @@ function App() {
           </div>
         )}
 
-        {/* HISTORY TAB */}
+        {/* 5. AUTOMATED STRATEGY TAB */}
+        {tab === 'strategy' && (
+          <div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Automated Profit-Target & Trailing-Stop Strategy</h3>
+                <small style={{ color: '#555' }}>
+                  Executes automatically on live ticks in <strong>{tradingMode}</strong> mode.
+                </small>
+              </div>
+
+              <button
+                onClick={() => {
+                  const next = !algoEnabled;
+                  setAlgoEnabled(next);
+                  appendAlgoLog(
+                    next
+                      ? `🚀 Auto Strategy STARTED (${tradingMode} mode) monitoring ${algoConfig.selectedTokens.length} stocks`
+                      : '🛑 Auto Strategy STOPPED',
+                    'INFO'
+                  );
+                }}
+                style={{
+                  background: algoEnabled ? '#c62828' : '#0f766e',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '8px 16px',
+                  borderRadius: 6,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {algoEnabled ? 'Stop Auto Strategy' : 'Start Auto Strategy'}
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, padding: 14, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 16 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Entry Trigger Rule</label>
+                <select
+                  value={algoConfig.entryRule}
+                  onChange={e => setAlgoConfig(p => ({ ...p, entryRule: e.target.value }))}
+                  style={{ width: '100%', padding: 6 }}
+                >
+                  <option value="VWAP_BREAKOUT">VWAP Momentum Breakout (+%)</option>
+                  <option value="DIP_BUY">VWAP Mean-Reversion Dip (-%)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>VWAP Entry Threshold (%)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.05"
+                  value={algoConfig.entryThresholdPct}
+                  onChange={e => setAlgoConfig(p => ({ ...p, entryThresholdPct: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Min Buy Order Imbalance (%)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={algoConfig.minBuyImbalancePct}
+                  onChange={e => setAlgoConfig(p => ({ ...p, minBuyImbalancePct: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#0f766e' }}>
+                  Take-Profit Target (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={algoConfig.targetProfitPct}
+                  onChange={e => setAlgoConfig(p => ({ ...p, targetProfitPct: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#0f766e' }}>
+                  Trailing Profit Stop (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.05"
+                  value={algoConfig.trailingStopPct}
+                  onChange={e => setAlgoConfig(p => ({ ...p, trailingStopPct: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#c62828' }}>
+                  Hard Stop-Loss (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={algoConfig.hardStopLossPct}
+                  onChange={e => setAlgoConfig(p => ({ ...p, hardStopLossPct: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Max Capital / Stock (₹)</label>
+                <input
+                  type="number"
+                  step="1000"
+                  min="500"
+                  value={algoConfig.maxCapitalPerTrade}
+                  onChange={e => setAlgoConfig(p => ({ ...p, maxCapitalPerTrade: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#0f766e' }}>
+                  Portfolio Profit Lock (₹)
+                </label>
+                <input
+                  type="number"
+                  step="250"
+                  min="0"
+                  value={algoConfig.portfolioProfitLock}
+                  onChange={e => setAlgoConfig(p => ({ ...p, portfolioProfitLock: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: 6, boxSizing: 'border-box' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 16 }}>
+              <strong style={{ display: 'block', fontSize: 13, marginBottom: 8 }}>
+                Stocks Monitored by Strategy ({algoConfig.selectedTokens.length} selected):
+              </strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {instruments.filter(i => i.tradable).map(inst => {
+                  const active = algoConfig.selectedTokens.includes(inst.token);
+                  return (
+                    <button
+                      key={inst.token}
+                      type="button"
+                      onClick={() => toggleAlgoToken(inst.token)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 4,
+                        border: active ? '1px solid #0f766e' : '1px solid #ccc',
+                        background: active ? '#d1fae5' : '#f9fafb',
+                        color: active ? '#065f46' : '#333',
+                        fontWeight: active ? 600 : 400,
+                        cursor: 'pointer',
+                        fontSize: 12,
+                      }}
+                    >
+                      {active ? '✓ ' : '+ '}{inst.symbol}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <strong>Strategy Execution Log ({algoLogs.length})</strong>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" onClick={() => simulateAlgoTickPulse(0.6)} style={{ fontSize: 12, cursor: 'pointer' }}>
+                    Test +0.6% Tick
+                  </button>
+                  <button type="button" onClick={() => simulateAlgoTickPulse(1.8)} style={{ fontSize: 12, cursor: 'pointer' }}>
+                    Test +1.8% Tick
+                  </button>
+                  <button type="button" onClick={() => setAlgoLogs([])} style={{ fontSize: 12, cursor: 'pointer' }}>
+                    Clear Log
+                  </button>
+                </div>
+              </div>
+
+              {algoLogs.length === 0 ? (
+                <p style={{ fontSize: 13, color: '#666', margin: 0 }}>
+                  Click <strong>Start Auto Strategy</strong> above. During live NSE market hours, incoming ticks will trigger buys and profit-target sells automatically.
+                </p>
+              ) : (
+                <div style={{ maxHeight: 220, overflowY: 'auto', fontSize: 13 }}>
+                  {algoLogs.map(log => (
+                    <div
+                      key={log.id}
+                      style={{
+                        padding: '6px 8px',
+                        borderBottom: '1px solid #eee',
+                        color: log.type === 'BUY' ? '#0f766e' : log.type === 'SELL' ? '#b45309' : log.type === 'ERROR' ? '#c62828' : '#333',
+                        fontWeight: log.type === 'BUY' || log.type === 'SELL' ? 600 : 400,
+                      }}
+                    >
+                      [{log.time}] {log.message}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 6. HISTORY TAB */}
         {tab === 'history' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
