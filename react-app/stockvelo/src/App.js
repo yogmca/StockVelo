@@ -410,6 +410,34 @@ inFlightTokensRef.current.delete(token);
     return () => clearInterval(timer);
   }, [algoEnabled, autoScanEnabled, runAutoMarketScan]);
 
+  
+  // 3:12 PM IST Automatic Intraday Square-Off Safeguard (closes only INTRADAY positions)
+  const squaredOffDateRef = useRef("");
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const intradayOpen = openPositions.filter((p) => p.productType === "INTRADAY");
+      if (!intradayOpen.length) return;
+      const istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const hh = istNow.getHours();
+      const mm = istNow.getMinutes();
+      const dayKey = istNow.toDateString();
+      if ((hh === 15 && mm >= 12 && mm <= 25) && squaredOffDateRef.current !== dayKey) {
+        squaredOffDateRef.current = dayKey;
+        appendAlgoLog("3:12 PM IST Intraday Cutoff — Squaring off " + intradayOpen.length + " INTRADAY positions!", "SELL");
+        intradayOpen.forEach((pos) => {
+          executeOrder({
+            token: pos.token,
+            side: pos.netQty > 0 ? "SELL" : "BUY",
+            quantity: Math.abs(pos.netQty),
+            product: "INTRADAY",
+            isAuto: true,
+          });
+        });
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [openPositions, executeOrder, appendAlgoLog]);
+
   const simulateRegimeTick = (mode) => {
 setLiveTicks((prev) => {
 const updated = { ...prev };
@@ -476,6 +504,7 @@ h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-be
 h('span', null, isLive ? 'Live Stream (' + (marketConnected ? 'Connected' : 'Connecting...') + ')' : 'Cached Snapshot'),
 h('div', { style: { display: 'flex', gap: 16 } },
 h('span', null, 'Holdings: ', h('strong', null, '₹' + totalHoldingsCurrent.toFixed(2))),
+          h('span', null, 'Intraday Margin: ', h('strong', { style: { color: '#7c3aed' } }, '₹' + totalIntradayExposure.toFixed(2))),
 h('strong', null, 'Total ' + tradingMode + ' P&L: ',
 h('span', { style: { color: totalPnL >= 0 ? '#0f766e' : '#c62828' } }, (totalPnL >= 0 ? '+' : '') + '₹' + totalPnL.toFixed(2))
 )

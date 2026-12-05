@@ -107,12 +107,12 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
   
   if (strategyType === "TOP_RISING_REVERSAL") {
     const pctGain = tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0);
-    // Buy top rising stock above VWAP with strong momentum
-    if (pctGain >= 0.8 && ltp >= vwap && rsi14 >= config.rsiBuyThreshold && rsi14 < 78 && imbalance >= config.minBuyImbalancePct) {
+    // Buy rising stock above VWAP
+    if (pctGain >= 0.8 && ltp >= vwap && rsi14 >= config.rsiBuyThreshold && imbalance >= config.minBuyImbalancePct) {
       return { action: "BUY", isExit: false, reason: "Top Rising BUY (+" + pctGain.toFixed(2) + "%) | RSI=" + rsi14.toFixed(1) };
     }
-    // Reverse into Short SELL when overextended/reversing downward in INTRADAY
-    if (canShort && (rsi14 >= 78 || (pctGain <= -0.8 && ltp < vwap && imbalance <= -config.minBuyImbalancePct))) {
+    // Reverse Short SELL only when stock breaks below VWAP with downward momentum in INTRADAY
+    if (canShort && pctGain <= -0.8 && ltp < vwap && rsi14 <= (100 - config.rsiBuyThreshold) && imbalance <= -config.minBuyImbalancePct) {
       return { action: "SELL", isExit: false, reason: "Reversal Short SELL (" + pctGain.toFixed(2) + "%) | RSI=" + rsi14.toFixed(1) };
     }
   }
