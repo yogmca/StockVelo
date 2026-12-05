@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'stockvelo_ai_brain_v1';
+const API_BASE = 'http://localhost:4000';
 
 const DEFAULT_BRAIN_STATE = {
   regimeStats: {
@@ -18,37 +19,67 @@ const DEFAULT_BRAIN_STATE = {
   decisionLog: [],
 };
 
+function mergeBrainState(parsed) {
+  if (!parsed || typeof parsed !== 'object') {
+    return JSON.parse(JSON.stringify(DEFAULT_BRAIN_STATE));
+  }
+  return {
+    ...DEFAULT_BRAIN_STATE,
+    ...parsed,
+    regimeStats: { ...DEFAULT_BRAIN_STATE.regimeStats, ...(parsed.regimeStats || {}) },
+    learnedAdjustments: { ...DEFAULT_BRAIN_STATE.learnedAdjustments, ...(parsed.learnedAdjustments || {}) },
+    decisionLog: Array.isArray(parsed.decisionLog) ? parsed.decisionLog.slice(0, 12) : [],
+  };
+}
+
 export function loadAiBrain() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_BRAIN_STATE));
-    const parsed = JSON.parse(raw);
-    return {
-      ...DEFAULT_BRAIN_STATE,
-      ...parsed,
-      regimeStats: { ...DEFAULT_BRAIN_STATE.regimeStats, ...(parsed.regimeStats || {}) },
-      learnedAdjustments: { ...DEFAULT_BRAIN_STATE.learnedAdjustments, ...(parsed.learnedAdjustments || {}) },
-    };
+    return raw ? mergeBrainState(JSON.parse(raw)) : mergeBrainState(null);
   } catch {
-    return JSON.parse(JSON.stringify(DEFAULT_BRAIN_STATE));
+    return mergeBrainState(null);
   }
+}
+
+export async function fetchCloudAiBrain() {
+  try {
+    const res = await fetch(API_BASE + '/api/ai-brain');
+    const data = await res.json();
+    if (data.success && data.state) {
+      const merged = mergeBrainState(data.state);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      return merged;
+    }
+  } catch (err) {
+    console.error('Cloud AI Brain fetch warning:', err.message);
+  }
+  return null;
 }
 
 export function saveAiBrain(state) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    fetch(API_BASE + '/api/ai-brain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state }),
+    }).catch((err) => console.error('Cloud AI Brain sync error:', err.message));
   } catch (err) {
     console.error('AI Brain save error:', err);
   }
 }
 
 export function resetAiBrain() {
-  const fresh = JSON.parse(JSON.stringify(DEFAULT_BRAIN_STATE));
-  saveAiBrain(fresh);
+  const fresh = mergeBrainState(null);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+    fetch(API_BASE + '/api/ai-brain', { method: 'DELETE' }).catch(console.error);
+  } catch (err) {
+    console.error(err);
+  }
   return fresh;
 }
 
-// Choose best strategy regime automatically based on market telemetry + learned win-rate weights
 export function selectOptimalRegime(brain, ind) {
   const stats = brain.regimeStats;
   const scoreRegime = (name, marketFit) => {
@@ -72,7 +103,6 @@ export function selectOptimalRegime(brain, ind) {
   return candidates[0].name;
 }
 
-// Apply AI learned parameter adjustments dynamically on top of user base config
 export function getAdaptedConfig(baseConfig, brain) {
   const adj = brain.learnedAdjustments;
   return {
@@ -84,9 +114,8 @@ export function getAdaptedConfig(baseConfig, brain) {
   };
 }
 
-// Reinforcement update after every closed trade
 export function recordTradeOutcome(brain, { symbol, regime, realizedPnL, reason }) {
-  const next = JSON.parse(JSON.stringify(brain));
+  const next = mergeBrainState(brain);
   const key = next.regimeStats[regime] ? regime : 'TOP_RISING_REVERSAL';
   const stat = next.regimeStats[key];
   const isWin = realizedPnL > 0;
@@ -119,7 +148,7 @@ export function recordTradeOutcome(brain, { symbol, regime, realizedPnL, reason 
 
   next.decisionLog = [
     { id: String(Date.now()) + '_' + Math.random(), time: new Date().toLocaleTimeString(), symbol, regime: key, realizedPnL, note, reason },
-    ...next.decisionLog.slice(0, 29),
+    ...next.decisionLog.slice(0, 11),
   ];
 
   saveAiBrain(next);

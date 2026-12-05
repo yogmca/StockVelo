@@ -387,6 +387,64 @@ app.get("/api/strategy/scan", async (req, res) => {
   }
 });
 
+
+// ===== AI Strategy Brain Persistent Memory (Single Compact Document in MongoDB Atlas) =====
+const aiBrainSchema = new mongoose.Schema({
+  key: { type: String, unique: true, default: "default" },
+  state: { type: mongoose.Schema.Types.Mixed, required: true },
+  updatedAt: { type: Date, default: Date.now },
+});
+const AiBrain = mongoose.model("AiBrain", aiBrainSchema);
+let memoryAiBrain = null;
+
+app.get("/api/ai-brain", async (req, res) => {
+  try {
+    if (dbConnected) {
+      const doc = await AiBrain.findOne({ key: "default" }).lean();
+      return res.json({ success: true, state: doc ? doc.state : null });
+    }
+    res.json({ success: true, state: memoryAiBrain });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/api/ai-brain", async (req, res) => {
+  try {
+    const { state } = req.body;
+    if (!state || typeof state !== "object") {
+      return res.status(400).json({ success: false, message: "Invalid AI brain state" });
+    }
+    // Enforce compact decisionLog cap (max 12 items) before persisting
+    if (Array.isArray(state.decisionLog)) {
+      state.decisionLog = state.decisionLog.slice(0, 12);
+    }
+    memoryAiBrain = state;
+    if (dbConnected) {
+      await AiBrain.findOneAndUpdate(
+        { key: "default" },
+        { state, updatedAt: new Date() },
+        { upsert: true, new: true }
+      );
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete("/api/ai-brain", async (req, res) => {
+  try {
+    memoryAiBrain = null;
+    if (dbConnected) {
+      await AiBrain.deleteOne({ key: "default" });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 httpserver.listen(PORT, () => {
   console.log('🚀 Server running on port ' + PORT);
   console.log('📡 API available at http://localhost:' + PORT);

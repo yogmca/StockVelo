@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './App.css';
 import { computeIndicators, evaluateStrategySignal } from './strategyEngine';
-import { loadAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome } from './aiStrategyBrain';
+import { loadAiBrain, fetchCloudAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome } from './aiStrategyBrain';
 import StrategyTab from './StrategyTab';
 import { HomeTab, WatchlistTab, TradeTab, PositionsTab, HistoryTab } from './MarketTabs';
 
@@ -129,6 +129,7 @@ function App() {
   }, new Array());
 
   useEffect(() => { fetchOrders(tradingMode); }, [tradingMode, fetchOrders]);
+  useEffect(() => { fetchCloudAiBrain().then((cloud) => { if (cloud) setAiBrain(cloud); }); }, new Array());
 
   useEffect(() => {
     const q = searchQuery.trim();
