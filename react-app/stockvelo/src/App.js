@@ -81,7 +81,7 @@ function App() {
 
   const [algoEnabled, setAlgoEnabled] = useState(false);
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
-  const [strategyType, setStrategyType] = useState('VWAP_PULLBACK');
+  const [strategyType, setStrategyType] = useState('TOP_RISING_REVERSAL');
   const [algoConfig, setAlgoConfig] = useState({
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
@@ -299,7 +299,13 @@ useEffect(() => {
 if (!algoEnabled) return;
 const now = Date.now();
 const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
-if (algoConfig.portfolioProfitLock > 0 && openPositions.length > 0 && totalUnrealizedPnL >= algoConfig.portfolioProfitLock) {
+if (totalPnL <= -1500 && openPositions.length > 0) {
+      appendAlgoLog("Daily Max Loss Guard (-₹1500) hit. Squaring off & pausing strategy!", "SELL");
+      squareOffAll(true);
+      setAlgoEnabled(false);
+      return;
+    }
+    if (algoConfig.portfolioProfitLock > 0 && openPositions.length > 0 && totalUnrealizedPnL >= algoConfig.portfolioProfitLock) {
 appendAlgoLog('Portfolio Profit Lock (+₹' + totalUnrealizedPnL.toFixed(2) + '). Squaring off all!', 'SELL');
 squareOffAll(true);
 return;
@@ -328,7 +334,16 @@ inFlightTokensRef.current.add(token);
 cooldownUntilRef.current[token] = Date.now() + 8000;
 appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
 await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
-if (signal.isExit) delete peakPriceByTokenRef.current[token];
+if (signal.isExit) {
+        delete peakPriceByTokenRef.current[token];
+        if (signal.reverseTo && productType === "INTRADAY") {
+          const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+          if (revQty >= 1) {
+            appendAlgoLog("REVERSAL FLIP -> " + signal.reverseTo + " " + revQty + " " + inst.symbol + " @ ₹" + ind.ltp.toFixed(2), signal.reverseTo);
+            await executeOrder({ token, side: signal.reverseTo, quantity: revQty, isAuto: true });
+          }
+        }
+      }
 inFlightTokensRef.current.delete(token);
 });
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
@@ -376,7 +391,8 @@ inFlightTokensRef.current.delete(token);
         return next;
       });
 
-      const scannedTokens = data.candidates.map((c) => c.token);
+      const sorted = strategyType === "TOP_RISING_REVERSAL" ? [...data.candidates].sort((a, b) => (b.quote?.pctChange ?? 0) - (a.quote?.pctChange ?? 0)) : data.candidates;
+      const scannedTokens = sorted.map((c) => c.token);
       setAlgoConfig((prev) => ({
         ...prev,
         selectedTokens: Array.from(new Set([...scannedTokens, ...prev.selectedTokens])).slice(0, 30),
