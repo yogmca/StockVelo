@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './App.css';
 import { computeIndicators, evaluateStrategySignal } from './strategyEngine';
+import { loadAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome } from './aiStrategyBrain';
 import StrategyTab from './StrategyTab';
 import { HomeTab, WatchlistTab, TradeTab, PositionsTab, HistoryTab } from './MarketTabs';
 
@@ -81,7 +82,7 @@ function App() {
 
   const [algoEnabled, setAlgoEnabled] = useState(false);
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
-  const [strategyType, setStrategyType] = useState('TOP_RISING_REVERSAL');
+  const [strategyType, setStrategyType] = useState('AI_AUTO_ADAPTIVE');
   const [algoConfig, setAlgoConfig] = useState({
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
@@ -89,6 +90,8 @@ function App() {
     portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
   });
   const [algoLogs, setAlgoLogs] = useState(new Array());
+  const [aiBrain, setAiBrain] = useState(() => loadAiBrain());
+  const activeRegimeByTokenRef = useRef({});
 
   const priceHistoryRef = useRef({});
   const peakPriceByTokenRef = useRef({});
@@ -321,7 +324,11 @@ const pos = openByToken.get(token);
 const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
 const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
 if (pos) peakPriceByTokenRef.current[token] = peakPrice;
-const signal = evaluateStrategySignal({ strategyType, productType, config: algoConfig, ind, tick, pos, peakPrice });
+const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain) : algoConfig;
+      const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
+        ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind))
+        : strategyType;
+      const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
 if (!signal) return;
 if (!signal.isExit) {
         if (openPositions.length >= (algoConfig.maxOpenPositions || 5)) return;
@@ -334,7 +341,12 @@ inFlightTokensRef.current.add(token);
 cooldownUntilRef.current[token] = Date.now() + 8000;
 appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
 await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
-if (signal.isExit) {
+if (!signal.isExit) {
+        activeRegimeByTokenRef.current[token] = chosenRegime;
+      }
+      if (signal.isExit) {
+        const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
+        setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason }));
         delete peakPriceByTokenRef.current[token];
         if (signal.reverseTo && productType === "INTRADAY") {
           const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
@@ -530,7 +542,7 @@ tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getSt
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
 tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
-tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan }),
+tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()) }),
 tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 )
 );

@@ -3,6 +3,7 @@ import { computeIndicators } from './strategyEngine';
 const h = React.createElement;
 
 export default function StrategyTab({
+  aiBrain, onResetAiBrain,
   tradingMode, productType, algoEnabled, setAlgoEnabled,
   strategyType, setStrategyType, algoConfig, setAlgoConfig,
   instruments, instrumentByToken, priceHistoryRef, liveTicks,
@@ -81,10 +82,33 @@ export default function StrategyTab({
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
       h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
       h('select', { value: strategyType, onChange: (e) => setStrategyType(e.target.value), style: { width: '100%', padding: 8, fontWeight: 600 } },
+        h('option', { value: 'AI_AUTO_ADAPTIVE' }, '0. AI Adaptive Brain (Self-Learning Multi-Strategy Selector & Auto-Tuner)'),
         h('option', { value: 'TOP_RISING_REVERSAL' }, '1. Intraday Top Rising Momentum + Reversal Flip (Buys Top Gainers + Reverses at Threshold)'),
         h('option', { value: 'VWAP_PULLBACK' }, '2. VWAP + Momentum Pullback (Trend: EMA20/50 + RSI 14 + Volume Imbalance)'),
         h('option', { value: 'ORB' }, '2. Opening Range Breakout — ORB (15m Breakout/Breakdown + ADX 14 > 22 + ATR Stop)'),
         h('option', { value: 'MEAN_REVERSION' }, '3. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)')
+      )
+    ),
+
+    aiBrain && h("div", { style: { padding: 12, background: "#f5f3ff", borderRadius: 6, border: "1px solid #c4b5fd", marginBottom: 12, fontSize: 12 } },
+      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 } },
+        h("strong", { style: { color: "#5b21b6", fontSize: 13 } }, "AI Strategy Brain — Live Reinforcement Memory & Auto-Tuning"),
+        h("button", { onClick: onResetAiBrain, style: { fontSize: 11, padding: "3px 8px" } }, "Reset AI Memory")
+      ),
+      h("div", { style: { display: "flex", flexWrap: "wrap", gap: 14, marginBottom: 8 } },
+        h("span", null, "RSI Auto-Shift: ", h("strong", null, (aiBrain.learnedAdjustments.rsiDelta >= 0 ? "+" : "") + aiBrain.learnedAdjustments.rsiDelta)),
+        h("span", null, "ADX Auto-Shift: ", h("strong", null, "+" + aiBrain.learnedAdjustments.adxDelta)),
+        h("span", null, "AI Position Sizing: ", h("strong", null, (aiBrain.learnedAdjustments.sizeMultiplier * 100).toFixed(0) + "%")),
+        h("span", null, "Streak: ", h("strong", null, aiBrain.winStreak > 0 ? aiBrain.winStreak + "W" : aiBrain.lossStreak > 0 ? aiBrain.lossStreak + "L" : "0"))
+      ),
+      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 8 } },
+        Object.entries(aiBrain.regimeStats).map(([name, s]) =>
+          h("div", { key: name, style: { background: "#fff", padding: 8, borderRadius: 4, border: "1px solid #ddd" } },
+            h("div", { style: { fontWeight: 700, fontSize: 11 } }, name),
+            h("div", null, "Trades: " + s.trades + " | Win: " + (s.trades > 0 ? Math.round((s.wins / s.trades) * 100) : 0) + "% | Weight: " + s.weight + "x"),
+            h("div", { style: { color: s.netPnL >= 0 ? "#0f766e" : "#c62828", fontWeight: 600 } }, "Net P&L: ₹" + s.netPnL.toFixed(2))
+          )
+        )
       )
     ),
     h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
