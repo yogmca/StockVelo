@@ -1,0 +1,123 @@
+import React from 'react';
+import { computeIndicators } from './strategyEngine';
+const h = React.createElement;
+
+export default function StrategyTab({
+  tradingMode, productType, algoEnabled, setAlgoEnabled,
+  strategyType, setStrategyType, algoConfig, setAlgoConfig,
+  instruments, instrumentByToken, priceHistoryRef, liveTicks,
+  algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick,
+}) {
+  const toggleAlgoToken = (token) => {
+    setAlgoConfig((prev) => ({
+      ...prev,
+      selectedTokens: prev.selectedTokens.includes(token)
+        ? prev.selectedTokens.filter((t) => t !== token)
+        : [...prev.selectedTokens, token],
+    }));
+  };
+
+  const numInput = (label, field, step, color) =>
+    h('label', { style: { fontSize: 11, fontWeight: 600, color: color || '#111' } },
+      label,
+      h('input', {
+        type: 'number',
+        step: step || '1',
+        value: algoConfig[field],
+        onChange: (e) => setAlgoConfig((p) => ({ ...p, [field]: Number(e.target.value) })),
+        style: { width: '100%', padding: 5, boxSizing: 'border-box' },
+      })
+    );
+
+  return h('div', null,
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 14 } },
+      h('div', null,
+        h('h3', { style: { margin: 0 } }, 'Multi-Regime Automated Strategy Engine'),
+        h('small', { style: { color: '#555' } }, 'Mode: ', h('strong', null, tradingMode), ' (' + productType + ') | EMA(20/50), RSI(14), ADX(14), ATR & Bollinger Bands')
+      ),
+      h('button', {
+        onClick: () => {
+          const next = !algoEnabled;
+          setAlgoEnabled(next);
+          appendAlgoLog(next ? 'Started ' + strategyType + ' (' + tradingMode + ' / ' + productType + ')' : 'Stopped Auto Strategy', 'INFO');
+        },
+        style: { background: algoEnabled ? '#c62828' : '#0f766e', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 6, fontWeight: 700, cursor: 'pointer' },
+      }, algoEnabled ? 'Stop Auto Strategy' : 'Start Auto Strategy')
+    ),
+    h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
+      h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
+      h('select', { value: strategyType, onChange: (e) => setStrategyType(e.target.value), style: { width: '100%', padding: 8, fontWeight: 600 } },
+        h('option', { value: 'VWAP_PULLBACK' }, '1. VWAP + Momentum Pullback (Trend: EMA20 > EMA50, RSI 14 >= 55 + Vol Spike)'),
+        h('option', { value: 'ORB' }, '2. Opening Range Breakout — ORB (15m High Breakout + ADX 14 > 22 + ATR Trailing Stop)'),
+        h('option', { value: 'MEAN_REVERSION' }, '3. Mean Reversion (Sideways ADX 14 < 20 + Lower Bollinger Band + RSI <= 30)')
+      )
+    ),
+    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
+      numInput('RSI Buy Cross (>=)', 'rsiBuyThreshold'),
+      numInput('RSI Oversold (<=)', 'rsiOversold'),
+      numInput('ADX Trend Min (>)', 'adxTrendMin'),
+      numInput('ADX Sideways Max (<)', 'adxSidewaysMax'),
+      numInput('ATR Trail Multiplier', 'atrMultiplier', '0.1'),
+      numInput('Take-Profit Target (%)', 'targetProfitPct', '0.1', '#0f766e'),
+      numInput('Hard Stop-Loss (%)', 'hardStopLossPct', '0.1', '#c62828'),
+      numInput('Max Capital / Stock (₹)', 'maxCapitalPerTrade', '1000')
+    ),
+    h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
+      h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry:'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
+        instruments.filter((i) => i.tradable).map((inst) => {
+          const active = algoConfig.selectedTokens.includes(inst.token);
+          return h('button', {
+            key: inst.token,
+            onClick: () => toggleAlgoToken(inst.token),
+            style: { padding: '4px 8px', borderRadius: 4, border: active ? '1px solid #0f766e' : '1px solid #ccc', background: active ? '#d1fae5' : '#f9fafb', fontSize: 12, cursor: 'pointer' },
+          }, (active ? '✓ ' : '+ ') + inst.symbol);
+        })
+      ),
+      h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' } },
+        h('thead', null,
+          h('tr', { style: { borderBottom: '1px solid #ddd', background: '#f9fafb' } },
+            ['Stock', 'LTP', 'VWAP', 'EMA 20/50', 'RSI(14)', 'ADX(14)', 'BB Band'].map((col) => h('th', { key: col, style: { padding: 6 } }, col))
+          )
+        ),
+        h('tbody', null,
+          algoConfig.selectedTokens.map((token) => {
+            const inst = instrumentByToken.get(token);
+            if (!inst) return null;
+            const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), liveTicks[token], inst.fallbackPrice);
+            return h('tr', { key: token, style: { borderBottom: '1px solid #eee' } },
+              h('td', { style: { padding: 6 } }, h('strong', null, inst.symbol)),
+              h('td', { style: { padding: 6 } }, '₹' + ind.ltp.toFixed(2)),
+              h('td', { style: { padding: 6 } }, '₹' + ind.vwap.toFixed(2)),
+              h('td', { style: { padding: 6 } }, ind.ema20.toFixed(1) + ' / ' + ind.ema50.toFixed(1)),
+              h('td', { style: { padding: 6 } }, ind.rsi14.toFixed(1)),
+              h('td', { style: { padding: 6 } }, ind.adx14.toFixed(1)),
+              h('td', { style: { padding: 6 } }, '₹' + ind.bb.lower.toFixed(1) + ' - ₹' + ind.bb.upper.toFixed(1))
+            );
+          })
+        )
+      )
+    ),
+    h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' } },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
+        h('strong', null, 'Strategy Log (' + algoLogs.length + ')'),
+        h('div', { style: { display: 'flex', gap: 6 } },
+          h('button', { onClick: () => simulateRegimeTick('BREAKOUT'), style: { fontSize: 12 } }, 'Test Breakout'),
+          h('button', { onClick: () => simulateRegimeTick('MEAN_REV'), style: { fontSize: 12 } }, 'Test Mean-Rev'),
+          h('button', { onClick: () => simulateRegimeTick('PROFIT'), style: { fontSize: 12 } }, 'Test +1.8% Exit'),
+          h('button', { onClick: () => setAlgoLogs(new Array()), style: { fontSize: 12 } }, 'Clear')
+        )
+      ),
+      h('div', { style: { maxHeight: 200, overflowY: 'auto', fontSize: 12 } },
+        algoLogs.length === 0
+          ? h('p', { style: { color: '#666', margin: 0 } }, 'Start Auto Strategy to monitor live ticks or run regime tests.')
+          : algoLogs.map((l) =>
+              h('div', {
+                key: l.id,
+style: { padding: '5px 0', borderBottom: '1px solid #eee', color: l.type === 'BUY' ? '#0f766e' : l.type === 'SELL' ? '#b45309' : '#333', fontWeight: l.type !== 'INFO' ? 600 : 400 },
+}, '[' + l.time + '] ' + l.message)
+)
+)
+)
+);
+}
