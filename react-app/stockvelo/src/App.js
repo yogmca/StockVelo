@@ -233,44 +233,72 @@ return false;
 } finally { if (!isAuto) setSubmitting(false); }
 }, [instrumentByToken, orders, tradingMode, productType, getStockPrice, appendAlgoLog]);
 const positions = useMemo(() => {
-const map = {};
-[...orders].reverse().forEach((o) => {
-if (o.status !== 'EXECUTED') return;
-const cur = map[o.token] || { token: o.token, symbol: o.symbol, tradingSymbol: o.tradingSymbol, netQty: 0, avgPrice: 0, realizedPnL: 0 };
-if (o.side === 'BUY') {
-if (cur.netQty >= 0) { const c = cur.netQty * cur.avgPrice + o.quantity * o.executionPrice; cur.netQty += o.quantity; cur.avgPrice = cur.netQty > 0 ? c / cur.netQty : 0; }
-else { const cv = Math.min(Math.abs(cur.netQty), o.quantity); cur.realizedPnL += (cur.avgPrice - o.executionPrice) * cv; cur.netQty += o.quantity; if (cur.netQty > 0) cur.avgPrice = o.executionPrice; }
-} else {
-if (cur.netQty <= 0) { const c = Math.abs(cur.netQty) * cur.avgPrice + o.quantity * o.executionPrice; cur.netQty -= o.quantity; cur.avgPrice = cur.netQty < 0 ? c / Math.abs(cur.netQty) : 0; }
-else { const sl = Math.min(cur.netQty, o.quantity); cur.realizedPnL += (o.executionPrice - cur.avgPrice) * sl; cur.netQty -= o.quantity; if (cur.netQty < 0) cur.avgPrice = o.executionPrice; }
-}
-map[o.token] = cur;
-});
-return Object.values(map).map((pos) => {
-const ltp = getStockPrice(pos.token);
-const unrealizedPnL = pos.netQty > 0 ? (ltp - pos.avgPrice) * pos.netQty : pos.netQty < 0 ? (pos.avgPrice - ltp) * Math.abs(pos.netQty) : 0;
-const investedValue = Math.abs(pos.netQty) * pos.avgPrice;
-const currentValue = Math.abs(pos.netQty) * ltp;
-const gainPct = investedValue > 0 ? (unrealizedPnL / investedValue) * 100 : 0;
-return { ...pos, ltp, investedValue, currentValue, unrealizedPnL, gainPct, totalPnL: pos.realizedPnL + unrealizedPnL };
-});
-}, [orders, getStockPrice]);
+    const map = {};
+    [...orders].reverse().forEach((o) => {
+      if (o.status !== "EXECUTED") return;
+      const prod = (o.productType || "DELIVERY").toUpperCase();
+      const key = o.token + "_" + prod;
+      const cur = map[key] || {
+        key,
+        token: o.token,
+        symbol: o.symbol,
+        tradingSymbol: o.tradingSymbol,
+        productType: prod,
+        netQty: 0,
+        avgPrice: 0,
+        realizedPnL: 0,
+      };
+      if (o.side === "BUY") {
+        if (cur.netQty >= 0) {
+          const c = cur.netQty * cur.avgPrice + o.quantity * o.executionPrice;
+          cur.netQty += o.quantity;
+          cur.avgPrice = cur.netQty > 0 ? c / cur.netQty : 0;
+        } else {
+          const cv = Math.min(Math.abs(cur.netQty), o.quantity);
+          cur.realizedPnL += (cur.avgPrice - o.executionPrice) * cv;
+          cur.netQty += o.quantity;
+          if (cur.netQty > 0) cur.avgPrice = o.executionPrice;
+        }
+      } else {
+        if (cur.netQty <= 0) {
+          const c = Math.abs(cur.netQty) * cur.avgPrice + o.quantity * o.executionPrice;
+          cur.netQty -= o.quantity;
+          cur.avgPrice = cur.netQty < 0 ? c / Math.abs(cur.netQty) : 0;
+        } else {
+          const sl = Math.min(cur.netQty, o.quantity);
+          cur.realizedPnL += (o.executionPrice - cur.avgPrice) * sl;
+          cur.netQty -= o.quantity;
+          if (cur.netQty < 0) cur.avgPrice = o.executionPrice;
+        }
+      }
+      map[key] = cur;
+    });
+    return Object.values(map).map((pos) => {
+      const ltp = getStockPrice(pos.token);
+      const unrealizedPnL = pos.netQty > 0 ? (ltp - pos.avgPrice) * pos.netQty : pos.netQty < 0 ? (pos.avgPrice - ltp) * Math.abs(pos.netQty) : 0;
+      const investedValue = Math.abs(pos.netQty) * pos.avgPrice;
+      const currentValue = Math.abs(pos.netQty) * ltp;
+      const gainPct = investedValue > 0 ? (unrealizedPnL / investedValue) * 100 : 0;
+      return { ...pos, ltp, investedValue, currentValue, unrealizedPnL, gainPct, totalPnL: pos.realizedPnL + unrealizedPnL };
+    });
+  }, [orders, getStockPrice]);
 const openPositions = useMemo(() => positions.filter((p) => p.netQty !== 0), [positions]);
 const totalRealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.realizedPnL, 0), [positions]);
 const totalUnrealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.unrealizedPnL, 0), [positions]);
-const totalHoldingsCurrent = useMemo(() => openPositions.reduce((s, p) => s + p.currentValue, 0), [openPositions]);
+const totalHoldingsCurrent = useMemo(() => openPositions.filter((p) => p.productType === "DELIVERY").reduce((s, p) => s + p.currentValue, 0), [openPositions]);
+  const totalIntradayExposure = useMemo(() => openPositions.filter((p) => p.productType === "INTRADAY").reduce((s, p) => s + p.currentValue, 0), [openPositions]);
 const totalPnL = totalRealizedPnL + totalUnrealizedPnL;
 const squareOffAll = useCallback(async (isAuto = false) => {
 if (openPositions.length === 0) return;
 if (!isAuto && !window.confirm('Square off all ' + openPositions.length + ' open ' + tradingMode + ' positions?')) return;
 for (const pos of openPositions) {
-await executeOrder({ token: pos.token, side: pos.netQty > 0 ? 'SELL' : 'BUY', quantity: Math.abs(pos.netQty), isAuto });
+await executeOrder({ token: pos.token, side: pos.netQty > 0 ? 'SELL' : 'BUY', quantity: Math.abs(pos.netQty), product: pos.productType, isAuto });
 }
 }, [openPositions, tradingMode, executeOrder]);
 useEffect(() => {
 if (!algoEnabled) return;
 const now = Date.now();
-const openByToken = new Map(openPositions.map((p) => [p.token, p]));
+const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
 if (algoConfig.portfolioProfitLock > 0 && openPositions.length > 0 && totalUnrealizedPnL >= algoConfig.portfolioProfitLock) {
 appendAlgoLog('Portfolio Profit Lock (+₹' + totalUnrealizedPnL.toFixed(2) + '). Squaring off all!', 'SELL');
 squareOffAll(true);
@@ -444,7 +472,7 @@ style: { marginBottom: 14, padding: 10, background: '#eef6ff', borderRadius: 6, 
 },
 h('strong', null, 'Active ' + tradingMode + ' Positions (' + openPositions.length + '):'),
 openPositions.map((pos) =>
-h('span', { key: pos.token, style: { marginLeft: 10 } },
+h('span', { key: pos.key || pos.token, style: { marginLeft: 10 } },
 pos.symbol + ': ', h('strong', null, pos.netQty), ' @ ₹' + pos.avgPrice.toFixed(2) + ' (',
 h('span', { style: { color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828', fontWeight: 600 } },
 (pos.unrealizedPnL >= 0 ? '+' : '') + '₹' + pos.unrealizedPnL.toFixed(2)
@@ -456,7 +484,7 @@ h('span', { style: { color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828', font
 tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps }),
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
 tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps }),
-tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
+tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
 tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan }),
 tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 )

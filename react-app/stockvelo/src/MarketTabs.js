@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import SearchAutocomplete from './SearchAutocomplete';
 
 const h = React.createElement;
@@ -130,44 +130,94 @@ export function TradeTab({
 
 export function PositionsTab({
   tradingMode, positions, openPositions, squareOffAll, executeOrder,
-  totalHoldingsCurrent, totalUnrealizedPnL, totalRealizedPnL, totalPnL,
+  totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL,
 }) {
-  const card = (label, val, color) => h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' } },
-    h('div', { style: { fontSize: 12, color: '#666' } }, label),
-    h('strong', { style: color ? { color } : undefined }, val)
+  const [filterProduct, setFilterProduct] = useState("ALL");
+
+  const filteredPositions = positions.filter((p) =>
+    filterProduct === "ALL" ? true : p.productType === filterProduct
+  );
+  const filteredOpen = openPositions.filter((p) =>
+    filterProduct === "ALL" ? true : p.productType === filterProduct
   );
 
-  return h('div', null,
-    h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 } },
-      h('h3', { style: { margin: 0 } }, tradingMode + ' Positions (' + openPositions.length + ' Open)'),
-      openPositions.length > 0 && h('button', { onClick: () => squareOffAll(false), style: { background: '#c62828', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4 } }, 'Square Off All')
+  const card = (label, val, color) => h("div", { style: { padding: 12, background: "#fff", borderRadius: 6, border: "1px solid #ddd" } },
+    h("div", { style: { fontSize: 12, color: "#666" } }, label),
+    h("strong", { style: color ? { color } : undefined }, val)
+  );
+
+  const pill = (mode, label) => h("button", {
+    onClick: () => setFilterProduct(mode),
+    style: {
+      padding: "5px 12px",
+      borderRadius: 4,
+      border: "1px solid #ccc",
+      fontWeight: filterProduct === mode ? 700 : 400,
+      background: filterProduct === mode ? "#1f2937" : "#fff",
+      color: filterProduct === mode ? "#fff" : "#111",
+      cursor: "pointer",
+      fontSize: 12,
+    },
+  }, label);
+
+  return h("div", null,
+    h("div", { style: { display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 } },
+      h("h3", { style: { margin: 0 } }, tradingMode + " Positions (" + filteredOpen.length + " Open)"),
+      h("div", { style: { display: "flex", gap: 6, alignItems: "center" } },
+        pill("ALL", "All (" + openPositions.length + ")"),
+        pill("DELIVERY", "Delivery (" + openPositions.filter((p) => p.productType === "DELIVERY").length + ")"),
+        pill("INTRADAY", "Intraday (" + openPositions.filter((p) => p.productType === "INTRADAY").length + ")"),
+        openPositions.length > 0 && h("button", {
+          onClick: () => squareOffAll(false),
+          style: { background: "#c62828", color: "#fff", border: "none", padding: "6px 12px", borderRadius: 4, marginLeft: 6, cursor: "pointer" }
+        }, "Square Off All")
+      )
     ),
-    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 } },
-      card('Holdings', '₹' + totalHoldingsCurrent.toFixed(2)),
-      card('Unrealized', '₹' + totalUnrealizedPnL.toFixed(2), totalUnrealizedPnL >= 0 ? '#0f766e' : '#c62828'),
-      card('Realized', '₹' + totalRealizedPnL.toFixed(2), totalRealizedPnL >= 0 ? '#0f766e' : '#c62828'),
-      card('Net P&L', '₹' + totalPnL.toFixed(2), totalPnL >= 0 ? '#0f766e' : '#c62828')
+    h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 } },
+      card("Holdings (Delivery)", "₹" + totalHoldingsCurrent.toFixed(2), "#1d4ed8"),
+      card("Intraday Margin", "₹" + (totalIntradayExposure || 0).toFixed(2), "#7c3aed"),
+      card("Unrealized P&L", "₹" + totalUnrealizedPnL.toFixed(2), totalUnrealizedPnL >= 0 ? "#0f766e" : "#c62828"),
+      card("Realized P&L", "₹" + totalRealizedPnL.toFixed(2), totalRealizedPnL >= 0 ? "#0f766e" : "#c62828"),
+      card("Net P&L", "₹" + totalPnL.toFixed(2), totalPnL >= 0 ? "#0f766e" : "#c62828")
     ),
-    positions.map((pos) =>
-      h('div', {
-        key: pos.token,
-        style: { padding: 12, background: pos.netQty !== 0 ? '#fff' : '#f1f3f5', marginBottom: 8, borderRadius: 6, border: '1px solid #ddd', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }
-      },
-        h('div', null,
-          h('strong', null, pos.symbol),
-          ' (' + (pos.netQty > 0 ? 'LONG ' + pos.netQty : pos.netQty < 0 ? 'SHORT ' + Math.abs(pos.netQty) : 'CLOSED') + ')',
-          h('div', { style: { fontSize: 12, color: '#555' } },
-            'Avg: ₹' + pos.avgPrice.toFixed(2) + ' | LTP: ₹' + pos.ltp.toFixed(2) + ' | P&L: ',
-h('strong', { style: { color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828' } },
-'₹' + pos.unrealizedPnL.toFixed(2) + ' (' + pos.gainPct.toFixed(2) + '%)'
-)
-)
-),
-pos.netQty !== 0 && h('button', { onClick: () => executeOrder({ token: pos.token, side: pos.netQty > 0 ? 'SELL' : 'BUY', quantity: Math.abs(pos.netQty) }) }, 'Square Off')
-)
-)
-);
+    filteredPositions.length === 0
+      ? h("p", { style: { color: "#666" } }, "No " + (filterProduct === "ALL" ? "" : filterProduct + " ") + "positions found.")
+      : filteredPositions.map((pos) => {
+          const isIntraday = pos.productType === "INTRADAY";
+          return h("div", {
+            key: pos.key || pos.token,
+            style: { padding: 12, background: pos.netQty !== 0 ? "#fff" : "#f1f3f5", marginBottom: 8, borderRadius: 6, border: "1px solid #ddd", display: "flex", justifyContent: "space-between", alignItems: "center" }
+          },
+            h("div", null,
+              h("strong", null, pos.symbol),
+              " ",
+              h("span", {
+                style: {
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: "2px 6px",
+                  borderRadius: 4,
+                  background: isIntraday ? "#ede9fe" : "#dbeafe",
+                  color: isIntraday ? "#6d28d9" : "#1d4ed8",
+                  marginRight: 6,
+                }
+              }, pos.productType),
+              "(" + (pos.netQty > 0 ? "LONG " + pos.netQty : pos.netQty < 0 ? "SHORT " + Math.abs(pos.netQty) : "CLOSED") + ")",
+              h("div", { style: { fontSize: 12, color: "#555", marginTop: 4 } },
+                "Avg: ₹" + pos.avgPrice.toFixed(2) + " | LTP: ₹" + pos.ltp.toFixed(2) + " | Value: ₹" + pos.currentValue.toFixed(2) + " | P&L: ",
+                h("strong", { style: { color: pos.unrealizedPnL >= 0 ? "#0f766e" : "#c62828" } },
+                  "₹" + pos.unrealizedPnL.toFixed(2) + " (" + pos.gainPct.toFixed(2) + "%)"
+                )
+              )
+            ),
+            pos.netQty !== 0 && h("button", {
+              onClick: () => executeOrder({ token: pos.token, side: pos.netQty > 0 ? "SELL" : "BUY", quantity: Math.abs(pos.netQty), product: pos.productType })
+            }, "Square Off")
+          );
+        })
+  );
 }
+
 export function HistoryTab({ tradingMode, orders, clearPaperOrders }) {
 return h('div', null,
 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
