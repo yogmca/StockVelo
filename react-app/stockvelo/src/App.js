@@ -80,12 +80,13 @@ function App() {
   const [limitPrice, setLimitPrice] = useState('');
 
   const [algoEnabled, setAlgoEnabled] = useState(false);
+  const [autoScanEnabled, setAutoScanEnabled] = useState(true);
   const [strategyType, setStrategyType] = useState('VWAP_PULLBACK');
   const [algoConfig, setAlgoConfig] = useState({
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
     targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
-    portfolioProfitLock: 2500, selectedTokens: ['3045', '2885', '11536', '1594'],
+    portfolioProfitLock: 2500, allowShortSell: true, selectedTokens: ['3045', '2885', '11536', '1594'],
   });
   const [algoLogs, setAlgoLogs] = useState(new Array());
 
@@ -282,17 +283,79 @@ const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
 if (pos) peakPriceByTokenRef.current[token] = peakPrice;
 const signal = evaluateStrategySignal({ strategyType, config: algoConfig, ind, tick, pos, peakPrice });
 if (!signal) return;
-const qty = signal.action === 'SELL' ? pos.netQty : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
 if (qty < 1) return;
 inFlightTokensRef.current.add(token);
 cooldownUntilRef.current[token] = Date.now() + 8000;
 appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
 await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
-if (signal.action === 'SELL') delete peakPriceByTokenRef.current[token];
+if (signal.isExit) delete peakPriceByTokenRef.current[token];
 inFlightTokensRef.current.delete(token);
 });
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
-const simulateRegimeTick = (mode) => {
+
+  const runAutoMarketScan = useCallback(async () => {
+    try {
+      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + strategyType + "&limit=5");
+      const data = await res.json();
+      if (!data.success || !Array.isArray(data.candidates)) return;
+
+      setInstruments((prev) => {
+        const existing = new Map(prev.map((i) => [i.token, i]));
+        const added = new Array();
+        data.candidates.forEach((c) => {
+          if (!existing.has(c.token)) {
+            added.push({
+              token: c.token,
+              symbol: c.symbol,
+              tradingSymbol: c.tradingSymbol,
+              name: c.name,
+              fallbackPrice: c.quote?.ltp || 0,
+              tradable: true,
+            });
+          }
+        });
+        const merged = [...added, ...prev];
+        if (isLive && added.length > 0) syncWatchlistWithBackend(merged);
+        return merged;
+      });
+
+      setLiveTicks((prev) => {
+        const next = { ...prev };
+        data.candidates.forEach((c) => {
+          if (c.quote && c.quote.ltp > 0) {
+            const q = c.quote;
+            priceHistoryRef.current[c.token] = [q.open || q.ltp, q.vwap || q.ltp, q.ltp];
+            next[c.token] = {
+              ...q,
+              orbHigh: q.high || q.ltp * 1.004,
+              orbLow: q.low || q.ltp * 0.996,
+              timestamp: new Date().toLocaleTimeString(),
+            };
+          }
+        });
+        return next;
+      });
+
+      const scannedTokens = data.candidates.map((c) => c.token);
+      setAlgoConfig((prev) => ({
+        ...prev,
+        selectedTokens: Array.from(new Set([...scannedTokens, ...prev.selectedTokens])).slice(0, 30),
+      }));
+      appendAlgoLog("SmartAPI Scanner loaded: " + data.candidates.map((c) => c.symbol + (c.quote?.ltp ? " (₹" + c.quote.ltp + ")" : "")).join(", "), "INFO");
+    } catch (err) {
+      appendAlgoLog("Scanner error: " + err.message, "ERROR");
+    }
+  }, [strategyType, isLive, appendAlgoLog]);
+
+  useEffect(() => {
+    if (!algoEnabled || !autoScanEnabled) return;
+    runAutoMarketScan();
+    const timer = setInterval(runAutoMarketScan, 30000);
+    return () => clearInterval(timer);
+  }, [algoEnabled, autoScanEnabled, runAutoMarketScan]);
+
+  const simulateRegimeTick = (mode) => {
 setLiveTicks((prev) => {
 const updated = { ...prev };
 instruments.forEach((inst) => {
@@ -383,7 +446,7 @@ tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getSt
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
 tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
-tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick }),
+tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan }),
 tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 )
 );

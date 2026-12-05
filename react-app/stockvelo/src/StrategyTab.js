@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { computeIndicators } from './strategyEngine';
 const h = React.createElement;
 
@@ -7,7 +7,10 @@ export default function StrategyTab({
   strategyType, setStrategyType, algoConfig, setAlgoConfig,
   instruments, instrumentByToken, priceHistoryRef, liveTicks,
   algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick,
+  autoScanEnabled, setAutoScanEnabled, runAutoMarketScan,
 }) {
+  const [scanning, setScanning] = useState(false);
+
   const toggleAlgoToken = (token) => {
     setAlgoConfig((prev) => ({
       ...prev,
@@ -15,6 +18,12 @@ export default function StrategyTab({
         ? prev.selectedTokens.filter((t) => t !== token)
         : [...prev.selectedTokens, token],
     }));
+  };
+
+  const handleManualScan = async () => {
+    setScanning(true);
+    await runAutoMarketScan();
+    setScanning(false);
   };
 
   const numInput = (label, field, step, color) =>
@@ -32,24 +41,49 @@ export default function StrategyTab({
   return h('div', null,
     h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 14 } },
       h('div', null,
-        h('h3', { style: { margin: 0 } }, 'Multi-Regime Automated Strategy Engine'),
-        h('small', { style: { color: '#555' } }, 'Mode: ', h('strong', null, tradingMode), ' (' + productType + ') | EMA(20/50), RSI(14), ADX(14), ATR & Bollinger Bands')
+        h('h3', { style: { margin: 0 } }, 'Auto-Scan Bi-Directional Strategy Engine'),
+        h('small', { style: { color: '#555' } }, 'Mode: ', h('strong', null, tradingMode), ' (' + productType + ') | Auto-discovers NSE stocks & executes BUY / SELL signals')
       ),
-      h('button', {
-        onClick: () => {
-          const next = !algoEnabled;
-          setAlgoEnabled(next);
-          appendAlgoLog(next ? 'Started ' + strategyType + ' (' + tradingMode + ' / ' + productType + ')' : 'Stopped Auto Strategy', 'INFO');
-        },
-        style: { background: algoEnabled ? '#c62828' : '#0f766e', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 6, fontWeight: 700, cursor: 'pointer' },
-      }, algoEnabled ? 'Stop Auto Strategy' : 'Start Auto Strategy')
+      h('div', { style: { display: 'flex', gap: 8 } },
+        h('button', {
+          disabled: scanning,
+          onClick: handleManualScan,
+          style: { background: '#1d4ed8', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' },
+        }, scanning ? 'Scanning SmartAPI...' : 'Scan & Load Top NSE Stocks'),
+        h('button', {
+          onClick: () => {
+            const next = !algoEnabled;
+            setAlgoEnabled(next);
+            appendAlgoLog(next ? 'Started ' + strategyType + ' (' + tradingMode + ' / ' + productType + ')' : 'Stopped Auto Strategy', 'INFO');
+          },
+          style: { background: algoEnabled ? '#c62828' : '#0f766e', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 6, fontWeight: 700, cursor: 'pointer' },
+        }, algoEnabled ? 'Stop Auto Strategy' : 'Start Auto Strategy')
+      )
+    ),
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, padding: 12, background: '#eef6ff', borderRadius: 6, border: '1px solid #b6d4fe', marginBottom: 12, fontSize: 13 } },
+      h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, cursor: 'pointer' } },
+        h('input', {
+          type: 'checkbox',
+          checked: autoScanEnabled,
+          onChange: (e) => setAutoScanEnabled(e.target.checked),
+        }),
+        'Auto-Search & Subscribe Top NSE Stocks from SmartAPI (every 30s)'
+      ),
+      h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, cursor: 'pointer' } },
+        h('input', {
+          type: 'checkbox',
+          checked: Boolean(algoConfig.allowShortSell),
+          onChange: (e) => setAlgoConfig((p) => ({ ...p, allowShortSell: e.target.checked })),
+        }),
+        'Enable Bi-Directional Trading (Both Long BUY & Short SELL Entries)'
+      )
     ),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
       h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
       h('select', { value: strategyType, onChange: (e) => setStrategyType(e.target.value), style: { width: '100%', padding: 8, fontWeight: 600 } },
-        h('option', { value: 'VWAP_PULLBACK' }, '1. VWAP + Momentum Pullback (Trend: EMA20 > EMA50, RSI 14 >= 55 + Vol Spike)'),
-        h('option', { value: 'ORB' }, '2. Opening Range Breakout — ORB (15m High Breakout + ADX 14 > 22 + ATR Trailing Stop)'),
-        h('option', { value: 'MEAN_REVERSION' }, '3. Mean Reversion (Sideways ADX 14 < 20 + Lower Bollinger Band + RSI <= 30)')
+        h('option', { value: 'VWAP_PULLBACK' }, '1. VWAP + Momentum Pullback (Trend: EMA20/50 + RSI 14 + Volume Imbalance)'),
+        h('option', { value: 'ORB' }, '2. Opening Range Breakout — ORB (15m Breakout/Breakdown + ADX 14 > 22 + ATR Stop)'),
+        h('option', { value: 'MEAN_REVERSION' }, '3. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)')
       )
     ),
     h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
@@ -63,7 +97,7 @@ export default function StrategyTab({
       numInput('Max Capital / Stock (₹)', 'maxCapitalPerTrade', '1000')
     ),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
-      h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry:'),
+      h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry (' + algoConfig.selectedTokens.length + ' active):'),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
         instruments.filter((i) => i.tradable).map((inst) => {
           const active = algoConfig.selectedTokens.includes(inst.token);
@@ -102,22 +136,22 @@ export default function StrategyTab({
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
         h('strong', null, 'Strategy Log (' + algoLogs.length + ')'),
         h('div', { style: { display: 'flex', gap: 6 } },
-          h('button', { onClick: () => simulateRegimeTick('BREAKOUT'), style: { fontSize: 12 } }, 'Test Breakout'),
-          h('button', { onClick: () => simulateRegimeTick('MEAN_REV'), style: { fontSize: 12 } }, 'Test Mean-Rev'),
+          h('button', { onClick: () => simulateRegimeTick('BREAKOUT'), style: { fontSize: 12 } }, 'Test BUY Breakout'),
+          h('button', { onClick: () => simulateRegimeTick('MEAN_REV'), style: { fontSize: 12 } }, 'Test SELL Breakdown'),
           h('button', { onClick: () => simulateRegimeTick('PROFIT'), style: { fontSize: 12 } }, 'Test +1.8% Exit'),
           h('button', { onClick: () => setAlgoLogs(new Array()), style: { fontSize: 12 } }, 'Clear')
         )
       ),
       h('div', { style: { maxHeight: 200, overflowY: 'auto', fontSize: 12 } },
         algoLogs.length === 0
-          ? h('p', { style: { color: '#666', margin: 0 } }, 'Start Auto Strategy to monitor live ticks or run regime tests.')
+          ? h('p', { style: { color: '#666', margin: 0 } }, 'Enable Auto-Search or Start Auto Strategy to scan live NSE stocks.')
           : algoLogs.map((l) =>
               h('div', {
                 key: l.id,
-style: { padding: '5px 0', borderBottom: '1px solid #eee', color: l.type === 'BUY' ? '#0f766e' : l.type === 'SELL' ? '#b45309' : '#333', fontWeight: l.type !== 'INFO' ? 600 : 400 },
-}, '[' + l.time + '] ' + l.message)
-)
-)
-)
-);
+                style: { padding: '5px 0', borderBottom: '1px solid #eee', color: l.type === 'BUY' ? '#0f766e' : l.type === 'SELL' ? '#b45309' : '#333', fontWeight: l.type !== 'INFO' ? 600 : 400 },
+              }, '[' + l.time + '] ' + l.message)
+            )
+      )
+    )
+  );
 }

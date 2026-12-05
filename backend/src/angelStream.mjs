@@ -238,6 +238,70 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
     return res.data.data;
   }
 
+
+  async function fetchMarketQuotes(tokens) {
+    const cleaned = [...new Set(tokens.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
+    if (!cleaned.length) return [];
+    if (!currentSession?.jwtToken) {
+      currentSession = await getAngelSession();
+    }
+
+    const quoteUrl =
+      "https://" +
+      "apiconnect.angelone.in" +
+      "/rest/secure/angelbroking/market/v1/quote/";
+
+    const res = await axios.post(
+      quoteUrl,
+      { mode: "FULL", exchangeTokens: { NSE: cleaned } },
+      {
+        headers: {
+          Authorization: `Bearer ${currentSession.jwtToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-UserType": "USER",
+          "X-SourceID": "WEB",
+          "X-ClientLocalIP": "127.0.0.1",
+          "X-ClientPublicIP": process.env.ANGEL_PUBLIC_IP || "127.0.0.1",
+          "X-MACAddress": "00:00:00:00:00:00",
+          "X-PrivateKey": process.env.ANGEL_API_KEY,
+        },
+      }
+    );
+
+    const fetched = res.data?.data?.fetched || [];
+    return fetched.map((q) => {
+      const ltp = Number(q.ltp || 0);
+      const close = Number(q.close || ltp);
+      const open = Number(q.open || ltp);
+      const high = Number(q.high || ltp);
+      const low = Number(q.low || ltp);
+      const vwap = Number(q.avgPrice || ltp);
+      const volume = Number(q.tradeVolume || 0);
+      const totalBuyQty = Number(q.totBuyQuan || 0);
+      const totalSellQty = Number(q.totSellQuan || 0);
+      const totalBook = totalBuyQty + totalSellQty;
+      const change = ltp - close;
+      const pctChange = close > 0 ? (change / close) * 100 : 0;
+
+      return {
+        token: String(q.symbolToken),
+        ltp,
+        open,
+        high,
+        low,
+        close,
+        vwap,
+        volume,
+        change,
+        pctChange,
+        totalBuyQty,
+        totalSellQty,
+        buySellImbalance: totalBook > 0 ? ((totalBuyQty - totalSellQty) / totalBook) * 100 : 0,
+      };
+    });
+  }
+
   async function connect() {
     const session = await getAngelSession();
     currentSession = session;

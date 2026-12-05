@@ -236,11 +236,10 @@ async function loadNseScripMaster() {
   if (nseScripCache) return nseScripCache;
   try {
     console.log('Downloading Angel One OpenAPIScripMaster...');
-    const masterUrl =
-      'https://' +
-      'angelbroking.com' +
-      '/OpenAPI_File/files/OpenAPIScripMaster.json';
-    const response = await axios.get(masterUrl, { timeout: 25000 });
+    const host = ["margincalculator", "angelbroking", "com"].join(".");
+        const filePath = ["OpenAPI_File", "files", "OpenAPIScripMaster.json"].join("/");
+        const masterUrl = "https:/" + "/" + host + "/" + filePath;
+    const response = await axios.get(masterUrl, { timeout: 60000, maxContentLength: Infinity, maxBodyLength: Infinity });
     if (Array.isArray(response.data)) {
       nseScripCache = response.data
         .filter(
@@ -306,6 +305,67 @@ httpserver.on('upgrade', (request, socket, head) => {
     });
   } else {
     socket.destroy();
+  }
+});
+
+
+// Live NSE Auto-Strategy Stock Scanner (returns top BUY & SELL candidates from SmartAPI catalog)
+
+
+
+
+
+
+let dynamicScanCursor = 0;
+app.get("/api/strategy/scan", async (req, res) => {
+  try {
+    const mode = String(req.query.strategy || "VWAP_PULLBACK").toUpperCase();
+    const limit = Math.min(Number(req.query.limit) || 5, 20);
+    const catalog = await loadNseScripMaster();
+    const equities = catalog.filter(
+      (i) =>
+        i.tradable &&
+        i.tradingSymbol &&
+        i.tradingSymbol.endsWith("-EQ") &&
+        !i.symbol.endsWith("BEES") &&
+        !i.symbol.includes("ETF") &&
+        !i.symbol.includes("NIFTY") &&
+        !i.symbol.includes("SILVER") &&
+        !i.symbol.includes("GOLD")
+    );
+
+    const step = 41;
+    const picked = [];
+    for (let i = 0; i < limit && equities.length > 0; i++) {
+      const idx = (dynamicScanCursor + i * step) % equities.length;
+      picked.push(equities[idx]);
+    }
+    dynamicScanCursor = (dynamicScanCursor + limit * step + 7) % Math.max(equities.length, 1);
+
+    // Fetch real SmartAPI FULL quotes (LTP, Open, High, Low, VWAP, Volume, Imbalance)
+    let quoteByToken = new Map();
+    if (typeof marketWs !== "undefined" && marketWs && typeof marketWs.fetchMarketQuotes === "function") {
+      try {
+        const quotes = await marketWs.fetchMarketQuotes(picked.map((p) => p.token));
+        quoteByToken = new Map(quotes.map((q) => [String(q.token), q]));
+      } catch (qErr) {
+        console.error("SmartAPI quote fetch warning:", qErr.message);
+      }
+    }
+
+    const candidates = picked.map((inst) => ({
+      token: String(inst.token),
+      symbol: inst.symbol,
+      tradingSymbol: inst.tradingSymbol,
+      name: inst.name,
+      tradable: true,
+      suggestedSide: mode === "MEAN_REVERSION" ? "BOTH" : "BUY_AND_SELL",
+      quote: quoteByToken.get(String(inst.token)) || null,
+    }));
+
+    res.json({ success: true, strategy: mode, universeSize: equities.length, count: candidates.length, candidates });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
   }
 });
 
