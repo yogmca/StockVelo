@@ -8,7 +8,7 @@ const bodyParser = require('body-parser');
 const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
-const { startMarketFeedServer } = require('./src/angelStream.mjs');
+const { startMarketFeedServer, fetchSmartApiQuotes } = require('./src/angelStream.mjs');
 
 const app = express();
 const httpserver = http.createServer(app);
@@ -316,11 +316,14 @@ httpserver.on('upgrade', (request, socket, head) => {
 
 
 
+
+
+
 let dynamicScanCursor = 0;
 app.get("/api/strategy/scan", async (req, res) => {
   try {
     const mode = String(req.query.strategy || "VWAP_PULLBACK").toUpperCase();
-    const limit = Math.min(Number(req.query.limit) || 5, 20);
+    const limit = Math.min(Number(req.query.limit) || 5, 15);
     const catalog = await loadNseScripMaster();
     const equities = catalog.filter(
       (i) =>
@@ -334,36 +337,51 @@ app.get("/api/strategy/scan", async (req, res) => {
         !i.symbol.includes("GOLD")
     );
 
+    // Sample 35 equities across the SmartAPI catalog, fetch real quotes, and keep only liquid stocks (LTP >= ₹50 & Vol >= 100,000)
+    const sampleSize = Math.min(35, equities.length);
     const step = 41;
-    const picked = [];
-    for (let i = 0; i < limit && equities.length > 0; i++) {
+    const sampled = [];
+    for (let i = 0; i < sampleSize; i++) {
       const idx = (dynamicScanCursor + i * step) % equities.length;
-      picked.push(equities[idx]);
+      sampled.push(equities[idx]);
     }
-    dynamicScanCursor = (dynamicScanCursor + limit * step + 7) % Math.max(equities.length, 1);
+    dynamicScanCursor = (dynamicScanCursor + sampleSize * step + 7) % Math.max(equities.length, 1);
 
-    // Fetch real SmartAPI FULL quotes (LTP, Open, High, Low, VWAP, Volume, Imbalance)
     let quoteByToken = new Map();
-    if (typeof marketWs !== "undefined" && marketWs && typeof marketWs.fetchMarketQuotes === "function") {
+    if (typeof fetchSmartApiQuotes === "function") {
       try {
-        const quotes = await marketWs.fetchMarketQuotes(picked.map((p) => p.token));
+        const quotes = await fetchSmartApiQuotes(sampled.map((p) => p.token));
         quoteByToken = new Map(quotes.map((q) => [String(q.token), q]));
       } catch (qErr) {
         console.error("SmartAPI quote fetch warning:", qErr.message);
       }
     }
 
-    const candidates = picked.map((inst) => ({
+    const liquidPool = sampled
+      .map((inst) => ({ inst, quote: quoteByToken.get(String(inst.token)) || null }))
+      .filter(({ quote }) => quote && quote.ltp >= 50 && quote.ltp <= 25000 && quote.volume >= 100000)
+      .sort((a, b) => Math.abs(b.quote.pctChange) - Math.abs(a.quote.pctChange));
+
+    const finalSelection = (liquidPool.length > 0 ? liquidPool : sampled.map((inst) => ({ inst, quote: quoteByToken.get(String(inst.token)) || null }))).slice(0, limit);
+
+    const candidates = finalSelection.map(({ inst, quote }) => ({
       token: String(inst.token),
       symbol: inst.symbol,
       tradingSymbol: inst.tradingSymbol,
       name: inst.name,
       tradable: true,
       suggestedSide: mode === "MEAN_REVERSION" ? "BOTH" : "BUY_AND_SELL",
-      quote: quoteByToken.get(String(inst.token)) || null,
+      quote,
     }));
 
-    res.json({ success: true, strategy: mode, universeSize: equities.length, count: candidates.length, candidates });
+    res.json({
+      success: true,
+      strategy: mode,
+      universeSize: equities.length,
+      liquidMatched: liquidPool.length,
+      count: candidates.length,
+      candidates,
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

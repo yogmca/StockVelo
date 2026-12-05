@@ -75,7 +75,8 @@ export function computeIndicators(history, tick, fallbackPrice) {
   };
 }
 
-export function evaluateStrategySignal({ strategyType, config, ind, tick, pos, peakPrice }) {
+export function evaluateStrategySignal({ strategyType, productType, config, ind, tick, pos, peakPrice }) {
+  const canShort = Boolean(config.allowShortSell) && productType === "INTRADAY";
   const { ltp, ema20, ema50, rsi14, adx14, atr14, bb, vwap, orbHigh, orbLow } = ind;
   const imbalance = tick?.buySellImbalance ?? 0;
   const volRatio = tick?.volRatio ?? 1.6;
@@ -107,7 +108,7 @@ export function evaluateStrategySignal({ strategyType, config, ind, tick, pos, p
     if (ema20 >= ema50 && ltp >= vwap && rsi14 >= config.rsiBuyThreshold && volRatio >= config.minVolSpike && imbalance >= config.minBuyImbalancePct) {
       return { action: 'BUY', isExit: false, reason: 'Bullish VWAP Pullback | RSI=' + rsi14.toFixed(1) };
     }
-    if (config.allowShortSell && ema20 < ema50 && ltp < vwap && rsi14 <= (100 - config.rsiBuyThreshold) && imbalance <= -config.minBuyImbalancePct) {
+    if (canShort && ema20 < ema50 && ltp < vwap && rsi14 <= (100 - config.rsiBuyThreshold) && imbalance <= -config.minBuyImbalancePct) {
       return { action: 'SELL', isExit: false, reason: 'Bearish VWAP Breakdown | RSI=' + rsi14.toFixed(1) };
     }
   }
@@ -116,7 +117,7 @@ export function evaluateStrategySignal({ strategyType, config, ind, tick, pos, p
     if (ltp > orbHigh && adx14 >= config.adxTrendMin && volRatio >= config.minVolSpike) {
       return { action: 'BUY', isExit: false, reason: 'ORB Bullish Breakout > ₹' + orbHigh.toFixed(2) };
     }
-    if (config.allowShortSell && ltp < orbLow && adx14 >= config.adxTrendMin && volRatio >= config.minVolSpike) {
+    if (canShort && ltp < orbLow && adx14 >= config.adxTrendMin && volRatio >= config.minVolSpike) {
       return { action: 'SELL', isExit: false, reason: 'ORB Bearish Breakdown < ₹' + orbLow.toFixed(2) };
     }
   }
@@ -125,7 +126,7 @@ export function evaluateStrategySignal({ strategyType, config, ind, tick, pos, p
     if (adx14 < config.adxSidewaysMax && ltp <= bb.lower && rsi14 <= config.rsiOversold) {
       return { action: 'BUY', isExit: false, reason: 'Oversold Lower BB Buy | RSI=' + rsi14.toFixed(1) };
     }
-    if (config.allowShortSell && adx14 < config.adxSidewaysMax && ltp >= bb.upper && rsi14 >= (100 - config.rsiOversold)) {
+    if (canShort && adx14 < config.adxSidewaysMax && ltp >= bb.upper && rsi14 >= (100 - config.rsiOversold)) {
       return { action: 'SELL', isExit: false, reason: 'Overbought Upper BB Short | RSI=' + rsi14.toFixed(1) };
     }
   }

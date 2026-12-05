@@ -86,7 +86,7 @@ function App() {
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
     targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
-    portfolioProfitLock: 2500, allowShortSell: true, selectedTokens: ['3045', '2885', '11536', '1594'],
+    portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
   });
   const [algoLogs, setAlgoLogs] = useState(new Array());
 
@@ -204,8 +204,14 @@ function App() {
   }, new Array());
 
   const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false }) => {
-    const inst = instrumentByToken.get(token);
-if (!inst || !inst.tradable) { if (!isAuto) alert('Index instruments cannot be traded directly.'); return false; }
+    const fallbackOrder = orders.find((o) => o.token === token);
+    const inst = instrumentByToken.get(token) || (fallbackOrder ? {
+      token,
+      symbol: fallbackOrder.symbol,
+      tradingSymbol: fallbackOrder.tradingSymbol || (fallbackOrder.symbol + "-EQ"),
+      tradable: true,
+    } : null);
+    if (!inst || !inst.tradable || token === "99926000") { if (!isAuto) alert("Index instruments cannot be traded directly."); return false; }
 if (tradingMode === 'LIVE' && !isAuto && !window.confirm('LIVE ORDER: ' + side + ' ' + quantity + ' ' + inst.tradingSymbol + '. Proceed?')) return false;
 if (!isAuto) setSubmitting(true);
 try {
@@ -225,7 +231,7 @@ if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + err.messa
 else alert('Order Error: ' + err.message);
 return false;
 } finally { if (!isAuto) setSubmitting(false); }
-}, [instrumentByToken, tradingMode, productType, getStockPrice, appendAlgoLog]);
+}, [instrumentByToken, orders, tradingMode, productType, getStockPrice, appendAlgoLog]);
 const positions = useMemo(() => {
 const map = {};
 [...orders].reverse().forEach((o) => {
@@ -281,9 +287,14 @@ const pos = openByToken.get(token);
 const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
 const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
 if (pos) peakPriceByTokenRef.current[token] = peakPrice;
-const signal = evaluateStrategySignal({ strategyType, config: algoConfig, ind, tick, pos, peakPrice });
+const signal = evaluateStrategySignal({ strategyType, productType, config: algoConfig, ind, tick, pos, peakPrice });
 if (!signal) return;
-const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+if (!signal.isExit) {
+        if (openPositions.length >= (algoConfig.maxOpenPositions || 5)) return;
+        const deployedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
+        if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) return;
+      }
+      const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
 if (qty < 1) return;
 inFlightTokensRef.current.add(token);
 cooldownUntilRef.current[token] = Date.now() + 8000;

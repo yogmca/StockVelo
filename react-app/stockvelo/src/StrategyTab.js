@@ -75,7 +75,7 @@ export default function StrategyTab({
           checked: Boolean(algoConfig.allowShortSell),
           onChange: (e) => setAlgoConfig((p) => ({ ...p, allowShortSell: e.target.checked })),
         }),
-        'Enable Bi-Directional Trading (Both Long BUY & Short SELL Entries)'
+        productType === 'INTRADAY' ? 'Enable Bi-Directional Trading (Long BUY & Intraday Short SELL)' : 'Bi-Directional Shorting (Switch Product to INTRADAY to enable Short SELL)'
       )
     ),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
@@ -94,7 +94,9 @@ export default function StrategyTab({
       numInput('ATR Trail Multiplier', 'atrMultiplier', '0.1'),
       numInput('Take-Profit Target (%)', 'targetProfitPct', '0.1', '#0f766e'),
       numInput('Hard Stop-Loss (%)', 'hardStopLossPct', '0.1', '#c62828'),
-      numInput('Max Capital / Stock (₹)', 'maxCapitalPerTrade', '1000')
+      numInput('Max Capital / Stock (₹)', 'maxCapitalPerTrade', '1000'),
+      numInput('Max Open Positions', 'maxOpenPositions', '1'),
+      numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000')
     ),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
       h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry (' + algoConfig.selectedTokens.length + ' active):'),
