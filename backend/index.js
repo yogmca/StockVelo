@@ -556,7 +556,12 @@ app.get("/api/live/funds", async (req, res) => {
     const funds = await fetchSmartApiFunds(userToken);
     res.json({ success: true, funds });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.json({
+      success: true,
+      connected: false,
+      funds: { availableCash: 0, net: 0, utilizedMargin: 0 },
+      message: err.message || "Angel One login required",
+    });
   }
 });
 
