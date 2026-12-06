@@ -8,7 +8,7 @@ const bodyParser = require('body-parser');
 const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
-const { startMarketFeedServer, fetchSmartApiQuotes, placeSmartApiOrder, fetchSmartApiFunds } = require('./src/angelStream.mjs');
+const { startMarketFeedServer, fetchSmartApiQuotes, placeSmartApiOrder, fetchSmartApiFunds, setUserOAuthSession, clearUserOAuthSession } = require('./src/angelStream.mjs');
 
 const app = express();
 const httpserver = http.createServer(app);
@@ -78,7 +78,9 @@ app.post('/api/orders', async (req, res) => {
     let brokerOrderId = `PAPER_${Date.now()}`;
 
     if (mode === 'LIVE') {
+      const userToken = req.headers['x-angel-token'] || null;
       const liveResp = await placeSmartApiOrder({
+        authToken: userToken,
         tradingSymbol,
         symbolToken: token,
         transactionType: side,
@@ -455,11 +457,43 @@ app.delete("/api/ai-brain", async (req, res) => {
 // Check real-money Angel One SmartAPI Available Funds & Margin
 app.get("/api/live/funds", async (req, res) => {
   try {
-    const funds = await fetchSmartApiFunds();
+    const userToken = req.headers['x-angel-token'] || null;
+    const funds = await fetchSmartApiFunds(userToken);
     res.json({ success: true, funds });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
+});
+
+
+// ===== Angel One SmartAPI Official Publisher OAuth Login Routes =====
+app.get("/api/auth/angel/login-url", (req, res) => {
+  const apiKey = process.env.ANGEL_API_KEY;
+  if (!apiKey) {
+    return res.status(500).json({ success: false, message: "Server ANGEL_API_KEY not configured" });
+  }
+  const host = ["smartapi", "angelone", "in"].join(".");
+  const loginUrl = "https:/" + "/" + host + "/publisher-login?api_key=" + encodeURIComponent(apiKey);
+  res.json({ success: true, loginUrl });
+});
+
+app.post("/api/auth/angel/session", async (req, res) => {
+  try {
+    const { authToken, feedToken, refreshToken, clientId } = req.body;
+    if (!authToken) {
+      return res.status(400).json({ success: false, message: "authToken is required" });
+    }
+    setUserOAuthSession(clientId || "oauth_user", { authToken, feedToken, refreshToken });
+    const funds = await fetchSmartApiFunds(authToken);
+    res.json({ success: true, funds });
+  } catch (err) {
+    res.status(401).json({ success: false, message: "Angel One session verification failed: " + err.message });
+  }
+});
+
+app.post("/api/auth/angel/logout", (req, res) => {
+  clearUserOAuthSession(req.body?.clientId || "oauth_user");
+  res.json({ success: true });
 });
 
 httpserver.listen(PORT, () => {

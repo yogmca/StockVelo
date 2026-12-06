@@ -65,6 +65,7 @@ function App() {
   const [liveTicks, setLiveTicks] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [liveFunds, setLiveFunds] = useState(null);
+  const [angelAuthToken, setAngelAuthToken] = useState(() => sessionStorage.getItem("sv_angel_auth_token") || "");
 
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -131,15 +132,65 @@ function App() {
 
   useEffect(() => { fetchOrders(tradingMode); }, [tradingMode, fetchOrders]);
 
+  
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authToken = params.get("auth_token");
+    const feedToken = params.get("feed_token");
+    const refreshToken = params.get("refresh_token");
+    if (authToken) {
+      sessionStorage.setItem("sv_angel_auth_token", authToken);
+      if (feedToken) sessionStorage.setItem("sv_angel_feed_token", feedToken);
+      setAngelAuthToken(authToken);
+      window.history.replaceState({}, document.title, window.location.pathname);
+
+      fetch(API_BASE + "/api/auth/angel/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ authToken, feedToken, refreshToken }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.success && d.funds) {
+            setLiveFunds(d.funds);
+            setTradingMode("LIVE");
+          }
+        })
+        .catch(console.error);
+    }
+  }, new Array());
+
+  const startAngelOAuthLogin = async () => {
+    try {
+      const res = await fetch(API_BASE + "/api/auth/angel/login-url");
+      const data = await res.json();
+      if (data.success && data.loginUrl) {
+        window.location.href = data.loginUrl;
+      } else {
+        alert(data.message || "Unable to initialize Angel One OAuth login");
+      }
+    } catch (err) {
+      alert("Backend unreachable: " + err.message);
+    }
+  };
+
+  const logoutAngelOAuth = () => {
+    sessionStorage.removeItem("sv_angel_auth_token");
+    sessionStorage.removeItem("sv_angel_feed_token");
+    setAngelAuthToken("");
+    setLiveFunds(null);
+    fetch(API_BASE + "/api/auth/angel/logout", { method: "POST" }).catch(console.error);
+  };
+
   const fetchLiveFunds = useCallback(async () => {
     try {
-      const res = await fetch(API_BASE + "/api/live/funds");
+      const res = await fetch(API_BASE + "/api/live/funds", { headers: angelAuthToken ? { "x-angel-token": angelAuthToken } : {} });
       const data = await res.json();
       if (data.success && data.funds) setLiveFunds(data.funds);
     } catch (err) {
       console.error("Live funds fetch error:", err.message);
     }
-  }, new Array());
+  }, [angelAuthToken]);
 
   useEffect(() => {
     if (tradingMode === "LIVE") fetchLiveFunds();
@@ -174,7 +225,7 @@ function App() {
     if (!isLive) return;
     fetch(API_BASE + '/api/market-feed/watchlist', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(angelAuthToken ? { 'x-angel-token': angelAuthToken } : {}) },
       body: JSON.stringify({ tokens: updated.map((i) => i.token) }),
     }).catch(console.error);
   };
@@ -510,6 +561,9 @@ h('h1', { style: { marginTop: 0 } }, 'StockVelo Trading System'),
 h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 15 } },
 h('button', { onClick: startMarketFeed, disabled: isLive }, 'Start Live Feed'),
 h('button', { onClick: stopMarketFeed, disabled: !isLive }, 'Stop Live Feed'),
+        angelAuthToken
+          ? h('button', { onClick: logoutAngelOAuth, style: { background: '#ecfdf5', color: '#065f46', border: '1px solid #6ee7b7', padding: '6px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer' } }, 'Angel Connected ✓ (Logout)')
+          : h('button', { onClick: startAngelOAuthLogin, style: { background: '#ea580c', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4, fontWeight: 700, cursor: 'pointer' } }, 'Login with Angel One'),
 h('div', { style: { marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } },
 h('strong', null, 'Product:'),
 h('button', { onClick: () => setProductType('DELIVERY'), style: btnStyle(productType === 'DELIVERY', '#1d4ed8') }, 'DELIVERY'),

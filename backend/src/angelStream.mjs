@@ -130,11 +130,42 @@ function computeIntradayMetrics(tick) {
 // 5. Server Mode: Top 12 NSE Tokens + Dynamic Watchlist + Auto-Reconnect + Live Orders
 
 let sharedRestSession = null;
+
+const userOAuthSessions = new Map();
+
+export function setUserOAuthSession(clientId, { authToken, feedToken, refreshToken }) {
+  const key = String(clientId || "default").trim();
+  const session = {
+    clientId: key,
+    jwtToken: authToken,
+    feedToken: feedToken || "",
+    refreshToken: refreshToken || "",
+    updatedAt: Date.now(),
+  };
+  userOAuthSessions.set(key, session);
+  sharedRestSession = session;
+  return session;
+}
+
+export function getActiveUserSession(clientId) {
+  if (clientId && userOAuthSessions.has(String(clientId))) {
+    return userOAuthSessions.get(String(clientId));
+  }
+  return sharedRestSession;
+}
+
+export function clearUserOAuthSession(clientId) {
+  if (clientId) userOAuthSessions.delete(String(clientId));
+  sharedRestSession = null;
+}
+
 export async function fetchSmartApiQuotes(tokens) {
   const cleaned = [...new Set(tokens.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
   if (!cleaned.length) return [];
-  if (!sharedRestSession?.jwtToken) {
+  let activeToken = explicitAuthToken || sharedRestSession?.jwtToken;
+  if (!activeToken) {
     sharedRestSession = await getAngelSession();
+    activeToken = sharedRestSession.jwtToken;
   }
 
   const quoteUrl =
@@ -149,7 +180,7 @@ export async function fetchSmartApiQuotes(tokens) {
       { mode: "FULL", exchangeTokens: { NSE: cleaned } },
       {
         headers: {
-          Authorization: `Bearer ${sharedRestSession.jwtToken}`,
+          Authorization: `Bearer ${activeToken}`,
           "Content-Type": "application/json",
           Accept: "application/json",
           "X-UserType": "USER",
@@ -217,9 +248,12 @@ export async function fetchSmartApiQuotes(tokens) {
 }
 
 
-export async function fetchSmartApiFunds() {
-  if (!sharedRestSession?.jwtToken) {
+export async function fetchSmartApiFunds(explicitAuthToken) {
+  const tokenToUse = explicitAuthToken || sharedRestSession?.jwtToken;
+  let activeOrderToken = authToken || sharedRestSession?.jwtToken;
+  if (!activeOrderToken) {
     sharedRestSession = await getAngelSession();
+    activeOrderToken = sharedRestSession.jwtToken;
   }
   const rmsUrl = "https://" + "apiconnect.angelone.in" + "/rest/secure/angelbroking/user/v1/getRMS";
   const res = await axios.get(rmsUrl, {
@@ -254,6 +288,7 @@ export async function placeSmartApiOrder({
   price = 0,
   orderType = "MARKET",
   productType = "INTRADAY",
+  authToken = null,
 }) {
   if (!sharedRestSession?.jwtToken) {
     sharedRestSession = await getAngelSession();
@@ -282,7 +317,7 @@ export async function placeSmartApiOrder({
 
   const res = await axios.post(orderUrl, payload, {
     headers: {
-      Authorization: `Bearer ${sharedRestSession.jwtToken}`,
+      Authorization: `Bearer ${activeOrderToken}`,
       "Content-Type": "application/json",
       Accept: "application/json",
       "X-UserType": "USER",
