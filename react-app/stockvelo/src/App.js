@@ -146,6 +146,14 @@ function App() {
       sessionStorage.setItem("sv_angel_auth_token", authToken);
       if (feedToken) sessionStorage.setItem("sv_angel_feed_token", feedToken);
       setAngelAuthToken(authToken);
+      try {
+        const claims = JSON.parse(atob(authToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        const extractedId = String(claims.sub || claims.clientcode || "").toUpperCase();
+        if (extractedId) {
+          sessionStorage.setItem("sv_angel_client_id", extractedId);
+          setAngelClientId(extractedId);
+        }
+      } catch {}
       window.history.replaceState({}, document.title, window.location.pathname);
 
       fetch(API_BASE + "/api/auth/angel/session", {
@@ -663,7 +671,12 @@ tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
           style: { background: "#fff", padding: 20, borderRadius: 8, width: 320, boxShadow: "0 10px 25px rgba(0,0,0,0.25)" }
         },
           h("h3", { style: { marginTop: 0, marginBottom: 8 } }, "Connect Angel One Account"),
-          h("p", { style: { fontSize: 12, color: "#555", marginTop: 0 } }, "Enter your Angel One Client ID, 4-digit MPIN, and 6-digit Authenticator OTP. Your MPIN is never stored."),
+          h("button", {
+            type: "button",
+            onClick: startAngelOAuthLogin,
+            style: { width: "100%", background: "#1d4ed8", color: "#fff", border: "none", padding: "9px 12px", borderRadius: 5, fontWeight: 700, cursor: "pointer", marginBottom: 8 }
+          }, "Continue with Angel One OAuth (Production)"),
+          h("div", { style: { textAlign: "center", fontSize: 11, color: "#666", marginBottom: 8 } }, "— OR Direct Login (Client ID + MPIN + OTP) —"),
           h("input", {
             required: true,
             placeholder: "Angel One Client ID (e.g. A123456)",
