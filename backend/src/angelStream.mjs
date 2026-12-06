@@ -159,6 +159,67 @@ export function clearUserOAuthSession(clientId) {
   sharedRestSession = null;
 }
 
+
+function formatIstDateTime(dateObj) {
+  const ist = new Date(dateObj.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    ist.getFullYear() + "-" +
+    pad(ist.getMonth() + 1) + "-" +
+    pad(ist.getDate()) + " " +
+    pad(ist.getHours()) + ":" +
+    pad(ist.getMinutes())
+  );
+}
+
+export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE", maxBars = 50, explicitAuthToken = null) {
+  let activeToken = explicitAuthToken || sharedRestSession?.jwtToken;
+  if (!activeToken) {
+    sharedRestSession = await getAngelSession();
+    activeToken = sharedRestSession.jwtToken;
+  }
+
+  const now = new Date();
+  const fromDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000); // 5 days back covers weekends/holidays
+  const candleUrl =
+    "https://" +
+    "apiconnect.angelone.in" +
+    "/rest/secure/angelbroking/historical/v1/getCandleData";
+
+  const payload = {
+    exchange: "NSE",
+    symboltoken: String(symbolToken),
+    interval,
+    fromdate: formatIstDateTime(fromDate),
+    todate: formatIstDateTime(now),
+  };
+
+  const res = await axios.post(candleUrl, payload, {
+    headers: {
+      Authorization: `Bearer ${activeToken}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-UserType": "USER",
+      "X-SourceID": "WEB",
+      "X-ClientLocalIP": "127.0.0.1",
+      "X-ClientPublicIP": process.env.ANGEL_PUBLIC_IP || "127.0.0.1",
+      "X-MACAddress": "00:00:00:00:00:00",
+      "X-PrivateKey": process.env.ANGEL_API_KEY,
+    },
+  });
+
+  const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+  // Each row: [timestamp, open, high, low, close, volume]
+  return rows.slice(-maxBars).map((r) => ({
+    timestamp: r[0],
+    open: Number(r[1]),
+    high: Number(r[2]),
+    low: Number(r[3]),
+    close: Number(r[4]),
+    volume: Number(r[5] || 0),
+  }));
+}
+
 export async function fetchSmartApiQuotes(tokens) {
   const cleaned = [...new Set(tokens.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
   if (!cleaned.length) return [];

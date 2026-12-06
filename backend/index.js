@@ -8,7 +8,7 @@ const bodyParser = require('body-parser');
 const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
-const { startMarketFeedServer, fetchSmartApiQuotes, placeSmartApiOrder, fetchSmartApiFunds, setUserOAuthSession, clearUserOAuthSession } = require('./src/angelStream.mjs');
+const { startMarketFeedServer, fetchSmartApiQuotes, fetchSmartApiCandles, placeSmartApiOrder, fetchSmartApiFunds, setUserOAuthSession, clearUserOAuthSession } = require('./src/angelStream.mjs');
 
 const app = express();
 const httpserver = http.createServer(app);
@@ -494,6 +494,35 @@ app.post("/api/auth/angel/session", async (req, res) => {
 app.post("/api/auth/angel/logout", (req, res) => {
   clearUserOAuthSession(req.body?.clientId || "oauth_user");
   res.json({ success: true });
+});
+
+
+// Seed 50-bar 5-minute historical intraday candles to warm up EMA(20/50), RSI(14) & ADX(14)
+app.post("/api/market/candles/seed", async (req, res) => {
+  try {
+    const tokens = Array.isArray(req.body?.tokens) ? req.body.tokens.slice(0, 15) : [];
+    const userToken = req.headers["x-angel-token"] || null;
+    const historyMap = {};
+
+    for (const rawTok of tokens) {
+      const tok = String(rawTok).trim();
+      if (!tok || tok === "99926000") continue;
+      try {
+        const candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, userToken);
+        if (candles.length > 0) {
+          historyMap[tok] = candles.map((c) => c.close);
+        }
+        // Respect SmartAPI historical rate limit (~3 req/sec)
+        await new Promise((r) => setTimeout(r, 340));
+      } catch (err) {
+        console.error("Candle seed warning for token", tok, err.message);
+      }
+    }
+
+    res.json({ success: true, seededCount: Object.keys(historyMap).length, historyMap });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
 httpserver.listen(PORT, () => {

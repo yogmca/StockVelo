@@ -469,6 +469,40 @@ inFlightTokensRef.current.delete(token);
 });
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
 
+  
+  const seededTokensRef = useRef(new Set());
+  const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
+    const unseeded = [...new Set(tokensToSeed.map(String))].filter((t) => t !== "99926000" && !seededTokensRef.current.has(t)).slice(0, 12);
+    if (!unseeded.length) return;
+    unseeded.forEach((t) => seededTokensRef.current.add(t));
+    try {
+      const res = await fetch(API_BASE + "/api/market/candles/seed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(angelAuthToken ? { "x-angel-token": angelAuthToken } : {}) },
+        body: JSON.stringify({ tokens: unseeded }),
+      });
+      const data = await res.json();
+      if (data.success && data.historyMap) {
+        Object.entries(data.historyMap).forEach(([tok, closes]) => {
+          if (Array.isArray(closes) && closes.length > 0) {
+            const existing = priceHistoryRef.current[tok] || [];
+            priceHistoryRef.current[tok] = [...closes, ...existing].slice(-50);
+          }
+        });
+        setLiveTicks((prev) => ({ ...prev }));
+        appendAlgoLog("Warmed up 50-bar 5m historical candles for " + data.seededCount + " stocks (EMA/RSI/ADX ready)", "INFO");
+      }
+    } catch (err) {
+      console.error("Candle seed error:", err.message);
+    }
+  }, [angelAuthToken, appendAlgoLog]);
+
+  useEffect(() => {
+    if (algoEnabled && algoConfig.selectedTokens.length > 0) {
+      seedHistoricalCandles(algoConfig.selectedTokens);
+    }
+  }, [algoEnabled, algoConfig.selectedTokens, seedHistoricalCandles]);
+
   const runAutoMarketScan = useCallback(async () => {
     try {
       const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + strategyType + "&limit=5");
@@ -514,6 +548,7 @@ inFlightTokensRef.current.delete(token);
 
       const sorted = strategyType === "TOP_RISING_REVERSAL" ? [...data.candidates].sort((a, b) => (b.quote?.pctChange ?? 0) - (a.quote?.pctChange ?? 0)) : data.candidates;
       const scannedTokens = sorted.map((c) => c.token);
+      seedHistoricalCandles(scannedTokens);
       setAlgoConfig((prev) => ({
         ...prev,
         selectedTokens: Array.from(new Set([...scannedTokens, ...prev.selectedTokens])).slice(0, 30),
