@@ -255,6 +255,17 @@ export function attachMcpAndAiBot(app, deps) {
         }
       }
 
+      if (/EXPLAIN|PARAMETER|INDICATOR|MEANING|WHAT IS RSI|WHAT IS VWAP|WHAT IS EMA/i.test(question)) {
+        const glossary =
+          "Key Technical Parameters Explained:\n" +
+          "• LTP (Last Traded Price): Latest executed market price on NSE/MCX.\n" +
+          "• VWAP (Volume-Weighted Average Price): Intraday average price weighted by volume; price above VWAP signals buyer control.\n" +
+          "• EMA 20 / EMA 50: 20-bar and 50-bar Exponential Moving Averages; LTP > EMA20 > EMA50 confirms an uptrend.\n" +
+          "• RSI(14): 0-100 momentum gauge (>70 overbought, 50-70 bullish momentum, <30 oversold bounce zone).\n" +
+          "• Bias: Combined regime classification used by StockVelo AI to select Momentum, Reversal, or Mean-Reversion logic.";
+        return res.json({ success: true, source: "StockVelo Indicator Guide", answer: glossary, toolContext });
+      }
+
       if (Object.keys(toolContext).length === 0) {
         toolContext.marketOverview = await tools.scan_market_sector({ sector: "ALL_NSE", limit: 6 });
       }
