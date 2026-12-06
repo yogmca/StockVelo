@@ -3,7 +3,7 @@ import { computeIndicators } from './strategyEngine';
 const h = React.createElement;
 
 export default function StrategyTab({
-  aiBrain, onResetAiBrain,
+  marketSector, setMarketSector, aiBrain, onResetAiBrain,
   tradingMode, productType, algoEnabled, setAlgoEnabled,
   strategyType, setStrategyType, algoConfig, setAlgoConfig,
   instruments, instrumentByToken, priceHistoryRef, liveTicks,

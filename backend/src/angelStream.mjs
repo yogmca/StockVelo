@@ -172,7 +172,7 @@ function formatIstDateTime(dateObj) {
   );
 }
 
-export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE", maxBars = 50, explicitAuthToken = null) {
+export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE", maxBars = 50, explicitAuthToken = null, exchange = "NSE") {
   let activeToken = explicitAuthToken || sharedRestSession?.jwtToken;
   if (!activeToken) {
     sharedRestSession = await getAngelSession();
@@ -187,7 +187,7 @@ export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE"
     "/rest/secure/angelbroking/historical/v1/getCandleData";
 
   const payload = {
-    exchange: "NSE",
+    exchange: String(exchange || "NSE").toUpperCase(),
     symboltoken: String(symbolToken),
     interval,
     fromdate: formatIstDateTime(fromDate),
@@ -220,7 +220,7 @@ export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE"
   }));
 }
 
-export async function fetchSmartApiQuotes(tokens) {
+export async function fetchSmartApiQuotes(tokens, defaultExchange = "NSE") {
   const cleaned = [...new Set(tokens.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
   if (!cleaned.length) return [];
   let activeToken = explicitAuthToken || sharedRestSession?.jwtToken;
@@ -238,7 +238,7 @@ export async function fetchSmartApiQuotes(tokens) {
   try {
     res = await axios.post(
       quoteUrl,
-      { mode: "FULL", exchangeTokens: { NSE: cleaned } },
+      { mode: "FULL", exchangeTokens: { [String(defaultExchange || "NSE").toUpperCase()]: cleaned } },
       {
         headers: {
           Authorization: `Bearer ${activeToken}`,
@@ -258,7 +258,7 @@ export async function fetchSmartApiQuotes(tokens) {
     sharedRestSession = await getAngelSession();
     res = await axios.post(
       quoteUrl,
-      { mode: "FULL", exchangeTokens: { NSE: cleaned } },
+      { mode: "FULL", exchangeTokens: { [String(defaultExchange || "NSE").toUpperCase()]: cleaned } },
       {
         headers: {
           Authorization: `Bearer ${sharedRestSession.jwtToken}`,
@@ -292,6 +292,7 @@ export async function fetchSmartApiQuotes(tokens) {
 
     return {
       token: String(q.symbolToken),
+      exchange: String(q.exchange || defaultExchange || "NSE").toUpperCase(),
       ltp,
       open,
       high,
@@ -349,6 +350,7 @@ export async function placeSmartApiOrder({
   price = 0,
   orderType = "MARKET",
   productType = "INTRADAY",
+  exchange = "NSE",
   authToken = null,
 }) {
   if (!sharedRestSession?.jwtToken) {
@@ -357,8 +359,9 @@ export async function placeSmartApiOrder({
 
   // Map UI productType to Angel One SmartAPI codes (CNC = Delivery, MIS = Intraday)
   const rawProd = String(productType || "INTRADAY").toUpperCase();
-  const brokerProduct = rawProd === "DELIVERY" || rawProd === "CNC" ? "CNC" : "MIS";
-  const cleanTradingSymbol = String(tradingSymbol).endsWith("-EQ") ? tradingSymbol : tradingSymbol + "-EQ";
+  const exch = String(exchange || "NSE").toUpperCase();
+  const brokerProduct = rawProd === "INTRADAY" || rawProd === "MIS" ? "MIS" : (exch === "MCX" ? "NRML" : "CNC");
+  const cleanTradingSymbol = exch === "NSE" && !String(tradingSymbol).endsWith("-EQ") ? tradingSymbol + "-EQ" : String(tradingSymbol);
 
   const orderUrl = "https://" + "apiconnect.angelone.in" + "/rest/secure/angelbroking/order/v1/placeOrder";
   const payload = {
@@ -366,7 +369,7 @@ export async function placeSmartApiOrder({
     tradingsymbol: cleanTradingSymbol,
     symboltoken: String(symbolToken),
     transactiontype: String(transactionType).toUpperCase(),
-    exchange: "NSE",
+    exchange: exch,
     ordertype: String(orderType).toUpperCase(),
     producttype: brokerProduct,
     duration: "DAY",
@@ -521,7 +524,7 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
 
     const res = await axios.post(
       quoteUrl,
-      { mode: "FULL", exchangeTokens: { NSE: cleaned } },
+      { mode: "FULL", exchangeTokens: { [String(defaultExchange || "NSE").toUpperCase()]: cleaned } },
       {
         headers: {
           Authorization: `Bearer ${currentSession.jwtToken}`,

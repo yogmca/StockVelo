@@ -89,6 +89,7 @@ function App() {
   const [algoEnabled, setAlgoEnabled] = useState(false);
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
   const [strategyType, setStrategyType] = useState('AI_AUTO_ADAPTIVE');
+  const [marketSector, setMarketSector] = useState('ALL_NSE');
   const [algoConfig, setAlgoConfig] = useState({
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
@@ -244,7 +245,7 @@ function App() {
     if (!q) { setSearchResults(new Array()); return; }
     const timer = setTimeout(() => {
       setSearching(true);
-      fetch(API_BASE + '/api/instruments/search?q=' + encodeURIComponent(q))
+      fetch(API_BASE + '/api/instruments/search?sector=' + encodeURIComponent(marketSector) + '&q=' + encodeURIComponent(q))
         .then((res) => res.json())
         .then((data) => { if (data.success) { setSearchResults(data.results); setShowDropdown(true); } })
         .catch(console.error)
@@ -503,6 +504,41 @@ inFlightTokensRef.current.delete(token);
     }
   }, [algoEnabled, algoConfig.selectedTokens, seedHistoricalCandles]);
 
+  
+  const loadSectorPresets = useCallback(async (nextSector) => {
+    try {
+      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + encodeURIComponent(strategyType) + "&sector=" + encodeURIComponent(nextSector) + "&limit=10");
+      const data = await res.json();
+      if (!data.success || !Array.isArray(data.candidates)) return;
+      setInstruments((prev) => {
+        const existing = new Set(prev.map((i) => i.token));
+        const added = data.candidates
+          .filter((c) => !existing.has(c.token))
+          .map((c) => ({
+            token: c.token,
+            exchange: c.exchange || "NSE",
+            symbol: c.symbol,
+            tradingSymbol: c.tradingSymbol,
+            name: c.name,
+            tradable: true,
+            fallbackPrice: c.quote?.ltp || 0,
+          }));
+        return [...added, ...prev].slice(0, 45);
+      });
+      setLiveTicks((prev) => {
+        const next = { ...prev };
+        data.candidates.forEach((c) => {
+          if (c.quote && c.quote.ltp > 0) {
+            next[c.token] = { ...(prev[c.token] || {}), ...c.quote, timestamp: new Date().toLocaleTimeString() };
+          }
+        });
+        return next;
+      });
+    } catch (err) {
+      console.error("Sector preset load error:", err.message);
+    }
+  }, [strategyType]);
+
   const runAutoMarketScan = useCallback(async () => {
     try {
       const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + strategyType + "&limit=5");
@@ -691,11 +727,11 @@ h('span', { style: { color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828', font
 )
 )
 ),
-tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps }),
+tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps, marketSector, setMarketSector, loadSectorPresets }),
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
-tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps }),
+tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
-tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()) }),
+tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()) }),
 tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 ),
       showAngelLoginModal && h("div", {

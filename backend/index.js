@@ -2,6 +2,13 @@ require('node:dns').setServers(['8.8.8.8', '1.1.1.1']);
 require('dotenv').config();
 
 const express = require('express');
+
+const METAL_GOLD_SILVER_SYMBOLS = new Set([
+  "GOLDBEES", "SILVERBEES", "GOLDCASE", "SILVERIETF", "METALIETF", "GOLDSHARE", "SETFGOLD", "HDFCGOLD", "ICICIGOLD", "AXISGOLD", "KOTAKGOLD",
+  "HINDCOPPER", "HINDZINC", "VEDL", "TATASTEEL", "HINDALCO", "NATIONALUM", "NMDC", "JINDALSTEL", "SAIL", "APLAPOLLO", "RATNAMANI", "WELCORP"
+]);
+let mcxCommodityCache = [];
+
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bodyParser = require('body-parser');
@@ -36,6 +43,7 @@ db.once('open', () => console.log('✅ MongoDB open'));
 // Order Schema (Supports PAPER & LIVE orders)
 const orderSchema = new mongoose.Schema({
   mode: { type: String, enum: ['PAPER', 'LIVE'], required: true },
+  exchange: { type: String, default: 'NSE' },
   symbol: { type: String, required: true },
   tradingSymbol: { type: String, required: true },
   token: { type: String, required: true },
@@ -74,13 +82,14 @@ app.get('/api/orders', async (req, res) => {
 
 app.post('/api/orders', async (req, res) => {
   try {
-    const { mode, symbol, tradingSymbol, token, side, orderType, productType, quantity, price } = req.body;
+    const { mode, exchange, symbol, tradingSymbol, token, side, orderType, productType, quantity, price } = req.body;
     let brokerOrderId = `PAPER_${Date.now()}`;
 
     if (mode === 'LIVE') {
       const userToken = req.headers['x-angel-token'] || null;
       const liveResp = await placeSmartApiOrder({
         authToken: userToken,
+        exchange: exchange || 'NSE',
         tradingSymbol,
         symbolToken: token,
         transactionType: side,
@@ -249,6 +258,45 @@ async function loadNseScripMaster() {
         const masterUrl = "https:/" + "/" + host + "/" + filePath;
     const response = await axios.get(masterUrl, { timeout: 60000, maxContentLength: Infinity, maxBodyLength: Infinity });
     if (Array.isArray(response.data)) {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const mcxTargets = new Set(["GOLD", "GOLDM", "SILVER", "SILVERM", "COPPER", "ZINC", "ALUMINIUM", "CRUDEOIL"]);
+      const mcxRaw = response.data
+        .filter((item) => {
+          if (item.exch_seg !== "MCX") return false;
+          const base = String(item.name || "").toUpperCase();
+          if (!mcxTargets.has(base)) return false;
+          const sym = String(item.symbol || "").toUpperCase();
+          if (sym.endsWith("CE") || sym.endsWith("PE")) return false;
+          if (item.expiry) {
+            const expDate = new Date(item.expiry);
+            if (!isNaN(expDate.getTime()) && expDate < todayStart) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          const da = a.expiry ? new Date(a.expiry).getTime() : Number.MAX_SAFE_INTEGER;
+          const db = b.expiry ? new Date(b.expiry).getTime() : Number.MAX_SAFE_INTEGER;
+          return da - db;
+        });
+      const seenMcx = new Set();
+      mcxCommodityCache = [];
+      for (const item of mcxRaw) {
+        const baseName = String(item.name || "").toUpperCase();
+        if (!seenMcx.has(baseName)) {
+          seenMcx.add(baseName);
+          mcxCommodityCache.push({
+            token: String(item.token),
+            exchange: "MCX",
+            symbol: baseName,
+            tradingSymbol: item.symbol,
+            name: baseName + " MCX (" + (item.expiry || "Active") + ")",
+            lotSize: Number(item.lotsize || 1),
+            tradable: true,
+          });
+        }
+      }
+      console.log("✅ Cached " + mcxCommodityCache.length + " MCX commodities:", mcxCommodityCache.map((m) => m.tradingSymbol).join(", "));
       nseScripCache = response.data
         .filter(
           (item) =>
@@ -273,30 +321,38 @@ async function loadNseScripMaster() {
 
 loadNseScripMaster();
 
-app.get('/api/instruments/search', async (req, res) => {
+app.get("/api/instruments/search", async (req, res) => {
   try {
-    const q = (req.query.q || '').trim().toUpperCase();
-    if (!q) {
-      return res.json({ success: true, results: fallbackNseInstruments.slice(0, 10) });
+    const q = String(req.query.q || "").trim().toUpperCase();
+    const sector = String(req.query.sector || "ALL").toUpperCase();
+    const nseCatalog = await loadNseScripMaster();
+    const mcxList = Array.isArray(mcxCommodityCache) ? mcxCommodityCache : [];
+    const metalSet = typeof METAL_GOLD_SILVER_SYMBOLS !== "undefined" ? METAL_GOLD_SILVER_SYMBOLS : new Set();
+
+    let catalog = [];
+    if (sector === "MCX_COMMODITIES") {
+      catalog = mcxList;
+    } else if (sector === "METALS_GOLD_SILVER") {
+      catalog = [...nseCatalog.filter((i) => metalSet.has(i.symbol)), ...mcxList];
+    } else {
+      catalog = [...nseCatalog, ...mcxList];
     }
 
-    const catalog = await loadNseScripMaster();
-    const startsWith = [];
-    const contains = [];
+    const matches = !q
+      ? catalog.slice(0, 25)
+      : catalog
+          .filter(
+            (i) =>
+              String(i.symbol || "").toUpperCase().includes(q) ||
+              String(i.name || "").toUpperCase().includes(q) ||
+              String(i.token || "") === q
+          )
+          .slice(0, 25);
 
-    for (const item of catalog) {
-      if (item.symbol.startsWith(q)) {
-        startsWith.push(item);
-      } else if (item.symbol.includes(q) || item.name.toUpperCase().includes(q)) {
-        contains.push(item);
-      }
-      if (startsWith.length >= 15) break;
-    }
-
-    const results = [...startsWith, ...contains].slice(0, 15);
-    res.json({ success: true, results });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.json({ success: true, count: matches.length, results: matches });
+  } catch (err) {
+    console.error("Search route error:", err);
+    res.status(500).json({ success: false, message: err.message });
   }
 });
 
@@ -331,34 +387,44 @@ let dynamicScanCursor = 0;
 app.get("/api/strategy/scan", async (req, res) => {
   try {
     const mode = String(req.query.strategy || "VWAP_PULLBACK").toUpperCase();
+    const sector = String(req.query.sector || "ALL_NSE").toUpperCase();
     const limit = Math.min(Number(req.query.limit) || 5, 15);
     const catalog = await loadNseScripMaster();
-    const equities = catalog.filter(
-      (i) =>
-        i.tradable &&
-        i.tradingSymbol &&
-        i.tradingSymbol.endsWith("-EQ") &&
-        !i.symbol.endsWith("BEES") &&
-        !i.symbol.includes("ETF") &&
-        !i.symbol.includes("NIFTY") &&
-        !i.symbol.includes("SILVER") &&
-        !i.symbol.includes("GOLD")
-    );
 
-    // Sample 35 equities across the SmartAPI catalog, fetch real quotes, and keep only liquid stocks (LTP >= ₹50 & Vol >= 100,000)
-    const sampleSize = Math.min(35, equities.length);
-    const step = 41;
+    let pool = [];
+    let scanExchange = "NSE";
+    if (sector === "MCX_COMMODITIES") {
+      scanExchange = "MCX";
+      pool = mcxCommodityCache;
+    } else if (sector === "METALS_GOLD_SILVER") {
+      pool = catalog.filter((i) => i.tradable && METAL_GOLD_SILVER_SYMBOLS.has(i.symbol));
+    } else {
+      pool = catalog.filter(
+        (i) =>
+          i.tradable &&
+          i.tradingSymbol &&
+          i.tradingSymbol.endsWith("-EQ") &&
+          !i.symbol.endsWith("BEES") &&
+          !i.symbol.includes("ETF") &&
+          !i.symbol.includes("NIFTY") &&
+          !i.symbol.includes("SILVER") &&
+          !i.symbol.includes("GOLD")
+      );
+    }
+
+    const sampleSize = Math.min(35, pool.length);
+    const step = sector === "ALL_NSE" ? 41 : 1;
     const sampled = [];
     for (let i = 0; i < sampleSize; i++) {
-      const idx = (dynamicScanCursor + i * step) % equities.length;
-      sampled.push(equities[idx]);
+      const idx = (dynamicScanCursor + i * step) % Math.max(pool.length, 1);
+      sampled.push(pool[idx]);
     }
-    dynamicScanCursor = (dynamicScanCursor + sampleSize * step + 7) % Math.max(equities.length, 1);
+    dynamicScanCursor = (dynamicScanCursor + sampleSize * step + 7) % Math.max(pool.length, 1);
 
     let quoteByToken = new Map();
-    if (typeof fetchSmartApiQuotes === "function") {
+    if (typeof fetchSmartApiQuotes === "function" && sampled.length > 0) {
       try {
-        const quotes = await fetchSmartApiQuotes(sampled.map((p) => p.token));
+        const quotes = await fetchSmartApiQuotes(sampled.map((p) => p.token), scanExchange);
         quoteByToken = new Map(quotes.map((q) => [String(q.token), q]));
       } catch (qErr) {
         console.error("SmartAPI quote fetch warning:", qErr.message);
@@ -367,13 +433,18 @@ app.get("/api/strategy/scan", async (req, res) => {
 
     const liquidPool = sampled
       .map((inst) => ({ inst, quote: quoteByToken.get(String(inst.token)) || null }))
-      .filter(({ quote }) => quote && quote.ltp >= 50 && quote.ltp <= 25000 && quote.volume >= 100000)
+      .filter(({ quote }) => {
+        if (!quote || quote.ltp <= 0) return false;
+        if (scanExchange === "MCX" || sector === "METALS_GOLD_SILVER") return true;
+        return quote.ltp >= 50 && quote.ltp <= 25000 && quote.volume >= 100000;
+      })
       .sort((a, b) => Math.abs(b.quote.pctChange) - Math.abs(a.quote.pctChange));
 
     const finalSelection = (liquidPool.length > 0 ? liquidPool : sampled.map((inst) => ({ inst, quote: quoteByToken.get(String(inst.token)) || null }))).slice(0, limit);
 
     const candidates = finalSelection.map(({ inst, quote }) => ({
       token: String(inst.token),
+      exchange: inst.exchange || scanExchange,
       symbol: inst.symbol,
       tradingSymbol: inst.tradingSymbol,
       name: inst.name,
@@ -385,8 +456,9 @@ app.get("/api/strategy/scan", async (req, res) => {
     res.json({
       success: true,
       strategy: mode,
-      universeSize: equities.length,
-      liquidMatched: liquidPool.length,
+      sector,
+      exchange: scanExchange,
+      universeSize: pool.length,
       count: candidates.length,
       candidates,
     });
@@ -508,7 +580,8 @@ app.post("/api/market/candles/seed", async (req, res) => {
       const tok = String(rawTok).trim();
       if (!tok || tok === "99926000") continue;
       try {
-        const candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, userToken);
+        const exch = req.body?.exchangeByToken?.[tok] || "NSE";
+        const candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, userToken, exch);
         if (candles.length > 0) {
           historyMap[tok] = candles.map((c) => c.close);
         }

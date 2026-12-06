@@ -3,12 +3,35 @@ import SearchAutocomplete from './SearchAutocomplete';
 
 const h = React.createElement;
 
-export function HomeTab({
-  visibleInstruments, instruments, liveTicks, getStockPrice,
-  submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps,
-}) {
+
+function SectorQuickBar({ marketSector, setMarketSector, loadSectorPresets }) {
+  const active = marketSector || "ALL_NSE";
+  const pill = (id, label) => h("button", {
+    type: "button",
+    onClick: () => { if (setMarketSector) setMarketSector(id); if (loadSectorPresets) loadSectorPresets(id); },
+    style: {
+      padding: "5px 10px",
+      borderRadius: 4,
+      border: "1px solid #d97706",
+      background: active === id ? "#b45309" : "#fffbeb",
+      color: active === id ? "#fff" : "#92400e",
+      fontWeight: 600,
+      fontSize: 12,
+      cursor: "pointer",
+    }
+  }, label);
+  return h("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10, alignItems: "center" } },
+    h("span", { style: { fontSize: 12, fontWeight: 700, color: "#78350f" } }, "Segment:"),
+    pill("ALL_NSE", "All NSE Equities"),
+    pill("METALS_GOLD_SILVER", "Gold, Silver & Metals"),
+    pill("MCX_COMMODITIES", "MCX Commodities (Gold/Silver/Copper)")
+  );
+}
+
+export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps, marketSector, setMarketSector, loadSectorPresets }) {
   return h('div', null,
-    h(SearchAutocomplete, { ...searchProps, placeholder: 'Search NSE stocks (e.g., WIPRO, ZOMATO)...' }),
+    h(SectorQuickBar, { marketSector, setMarketSector, loadSectorPresets }),
+    h(SearchAutocomplete, { ...searchProps, placeholder: marketSector === 'MCX_COMMODITIES' ? 'Search MCX Commodities (GOLD, SILVER, COPPER)...' : marketSector === 'METALS_GOLD_SILVER' ? 'Search Gold, Silver & Metals (GOLDBEES, SILVERBEES, HINDCOPPER)...' : 'Search NSE stocks (e.g., WIPRO, ZOMATO)...' }),
     h('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 8 } },
       h('h3', { style: { margin: 0 } }, 'NSE Market Dashboard'),
       h('small', { style: { color: '#555' } }, 'Showing ' + visibleInstruments.length + ' of ' + instruments.length)
@@ -89,12 +112,7 @@ export function WatchlistTab({ visibleInstruments, instruments, getStockPrice, r
   );
 }
 
-export function TradeTab({
-  tradingMode, productType, setProductType, instruments, getStockPrice,
-  selectedToken, setSelectedToken, orderType, setOrderType,
-  tradeQty, setTradeQty, limitPrice, setLimitPrice,
-  submitting, executeOrder, searchProps,
-}) {
+export function TradeTab({ tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets }) {
   return h('div', null,
     h('h3', { style: { marginTop: 0 } }, tradingMode + ' Order Ticket (' + productType + ')'),
     h(SearchAutocomplete, { ...searchProps, placeholder: 'Search & select any NSE stock to trade...' }),
