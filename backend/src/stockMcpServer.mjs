@@ -109,7 +109,8 @@ export function attachMcpAndAiBot(app, deps) {
         const metals = new Set(['GOLDBEES', 'SILVERBEES', 'HINDCOPPER', 'HINDZINC', 'VEDL', 'TATASTEEL', 'HINDALCO', 'NATIONALUM', 'NMDC']);
         pool = nse.filter((i) => metals.has(i.symbol));
       } else {
-        pool = nse.filter((i) => i.tradable && i.tradingSymbol?.endsWith('-EQ')).slice(0, 25);
+        const niftySet = new Set(["RELIANCE","TCS","INFY","HDFCBANK","ICICIBANK","SBIN","BHARTIARTL","LT","AXISBANK","ITC"]);
+        pool = nse.filter((i) => i.tradable && niftySet.has(i.symbol));
       }
       const quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
       const byTok = new Map(quotes.map((q) => [String(q.token), q]));
