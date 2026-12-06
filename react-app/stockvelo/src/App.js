@@ -66,6 +66,10 @@ function App() {
   const [submitting, setSubmitting] = useState(false);
   const [liveFunds, setLiveFunds] = useState(null);
   const [angelAuthToken, setAngelAuthToken] = useState(() => sessionStorage.getItem("sv_angel_auth_token") || "");
+  const [angelClientId, setAngelClientId] = useState(() => sessionStorage.getItem("sv_angel_client_id") || "");
+  const [showAngelLoginModal, setShowAngelLoginModal] = useState(false);
+  const [loginForm, setLoginForm] = useState({ clientId: "", mpin: "", otp: "" });
+  const [loginBusy, setLoginBusy] = useState(false);
 
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -180,6 +184,35 @@ function App() {
     setAngelAuthToken("");
     setLiveFunds(null);
     fetch(API_BASE + "/api/auth/angel/logout", { method: "POST" }).catch(console.error);
+  };
+
+  
+  const submitAngelDirectLogin = async (e) => {
+    if (e) e.preventDefault();
+    setLoginBusy(true);
+    try {
+      const res = await fetch(API_BASE + "/api/auth/angel/direct-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(loginForm),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        alert(data.message || "Angel One login failed");
+        return;
+      }
+      sessionStorage.setItem("sv_angel_auth_token", data.authToken);
+      sessionStorage.setItem("sv_angel_client_id", data.clientId);
+      setAngelAuthToken(data.authToken);
+      setAngelClientId(data.clientId);
+      if (data.funds) setLiveFunds(data.funds);
+      setLoginForm({ clientId: "", mpin: "", otp: "" });
+      setShowAngelLoginModal(false);
+    } catch (err) {
+      alert("Login error: " + err.message);
+    } finally {
+      setLoginBusy(false);
+    }
   };
 
   const fetchLiveFunds = useCallback(async () => {
@@ -563,7 +596,7 @@ h('button', { onClick: startMarketFeed, disabled: isLive }, 'Start Live Feed'),
 h('button', { onClick: stopMarketFeed, disabled: !isLive }, 'Stop Live Feed'),
         angelAuthToken
           ? h('button', { onClick: logoutAngelOAuth, style: { background: '#ecfdf5', color: '#065f46', border: '1px solid #6ee7b7', padding: '6px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer' } }, 'Angel Connected ✓ (Logout)')
-          : h('button', { onClick: startAngelOAuthLogin, style: { background: '#ea580c', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4, fontWeight: 700, cursor: 'pointer' } }, 'Login with Angel One'),
+          : h('button', { onClick: () => setShowAngelLoginModal(true), style: { background: '#ea580c', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4, fontWeight: 700, cursor: 'pointer' } }, 'Login with Angel One'),
 h('div', { style: { marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } },
 h('strong', null, 'Product:'),
 h('button', { onClick: () => setProductType('DELIVERY'), style: btnStyle(productType === 'DELIVERY', '#1d4ed8') }, 'DELIVERY'),
@@ -621,7 +654,50 @@ tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instr
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
 tab === 'strategy' && h(StrategyTab, { tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()) }),
 tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
-)
+),
+      showAngelLoginModal && h("div", {
+        style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }
+      },
+        h("form", {
+          onSubmit: submitAngelDirectLogin,
+          style: { background: "#fff", padding: 20, borderRadius: 8, width: 320, boxShadow: "0 10px 25px rgba(0,0,0,0.25)" }
+        },
+          h("h3", { style: { marginTop: 0, marginBottom: 8 } }, "Connect Angel One Account"),
+          h("p", { style: { fontSize: 12, color: "#555", marginTop: 0 } }, "Enter your Angel One Client ID, 4-digit MPIN, and 6-digit Authenticator OTP. Your MPIN is never stored."),
+          h("input", {
+            required: true,
+            placeholder: "Angel One Client ID (e.g. A123456)",
+            value: loginForm.clientId,
+            onChange: (e) => setLoginForm((p) => ({ ...p, clientId: e.target.value })),
+            style: { width: "100%", padding: 8, marginBottom: 8, boxSizing: "border-box" }
+          }),
+          h("input", {
+            required: true,
+            type: "password",
+            maxLength: 6,
+            placeholder: "4-Digit MPIN",
+            value: loginForm.mpin,
+            onChange: (e) => setLoginForm((p) => ({ ...p, mpin: e.target.value })),
+            style: { width: "100%", padding: 8, marginBottom: 8, boxSizing: "border-box" }
+          }),
+          h("input", {
+            required: true,
+            maxLength: 6,
+            placeholder: "6-Digit Authenticator OTP",
+            value: loginForm.otp,
+            onChange: (e) => setLoginForm((p) => ({ ...p, otp: e.target.value })),
+            style: { width: "100%", padding: 8, marginBottom: 12, boxSizing: "border-box" }
+          }),
+          h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+            h("button", { type: "button", onClick: () => setShowAngelLoginModal(false), style: { padding: "6px 12px" } }, "Cancel"),
+            h("button", {
+              type: "submit",
+              disabled: loginBusy,
+              style: { background: "#ea580c", color: "#fff", border: "none", padding: "8px 14px", borderRadius: 4, fontWeight: 700, cursor: "pointer" }
+            }, loginBusy ? "Connecting..." : "Connect Account")
+          )
+        )
+      )
 );
 }
 export default App;
