@@ -64,6 +64,7 @@ function App() {
   const [isLive, setIsLive] = useState(false);
   const [liveTicks, setLiveTicks] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [liveFunds, setLiveFunds] = useState(null);
 
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -129,6 +130,21 @@ function App() {
   }, new Array());
 
   useEffect(() => { fetchOrders(tradingMode); }, [tradingMode, fetchOrders]);
+
+  const fetchLiveFunds = useCallback(async () => {
+    try {
+      const res = await fetch(API_BASE + "/api/live/funds");
+      const data = await res.json();
+      if (data.success && data.funds) setLiveFunds(data.funds);
+    } catch (err) {
+      console.error("Live funds fetch error:", err.message);
+    }
+  }, new Array());
+
+  useEffect(() => {
+    if (tradingMode === "LIVE") fetchLiveFunds();
+  }, [tradingMode, fetchLiveFunds]);
+
   useEffect(() => { fetchCloudAiBrain().then((cloud) => { if (cloud) setAiBrain(cloud); }); }, new Array());
 
   useEffect(() => {
@@ -500,7 +516,7 @@ h('button', { onClick: () => setProductType('DELIVERY'), style: btnStyle(product
 h('button', { onClick: () => setProductType('INTRADAY'), style: btnStyle(productType === 'INTRADAY', '#7c3aed') }, 'INTRADAY'),
 h('strong', { style: { marginLeft: 6 } }, 'Mode:'),
 h('button', { onClick: () => setTradingMode('PAPER'), style: btnStyle(tradingMode === 'PAPER', '#0f766e') }, 'PAPER'),
-h('button', { onClick: () => setTradingMode('LIVE'), style: btnStyle(tradingMode === 'LIVE', '#c62828') }, 'LIVE')
+h('button', { onClick: () => { if (algoEnabled && !window.confirm('Auto Strategy is ON! Switching to LIVE will place real-money orders. Continue?')) return; setTradingMode('LIVE'); }, style: btnStyle(tradingMode === 'LIVE', '#c62828') }, 'LIVE')
 )
 ),
 h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
@@ -518,6 +534,12 @@ h('span', null, isLive ? 'Live Stream (' + (marketConnected ? 'Connected' : 'Con
 h('div', { style: { display: 'flex', gap: 16 } },
 h('span', null, 'Holdings: ', h('strong', null, '₹' + totalHoldingsCurrent.toFixed(2))),
           h('span', null, 'Intraday Margin: ', h('strong', { style: { color: '#7c3aed' } }, '₹' + totalIntradayExposure.toFixed(2))),
+          tradingMode === 'LIVE' && h('span', { style: { background: '#fef2f2', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: 4 } },
+            'Angel Cash: ',
+            h('strong', { style: { color: '#b91c1c' } }, liveFunds ? '₹' + liveFunds.availableCash.toFixed(2) : 'Loading...'),
+            ' ',
+            h('button', { onClick: fetchLiveFunds, style: { fontSize: 10, padding: '1px 5px', cursor: 'pointer' } }, '↻')
+          ),
 h('strong', null, 'Total ' + tradingMode + ' P&L: ',
 h('span', { style: { color: totalPnL >= 0 ? '#0f766e' : '#c62828' } }, (totalPnL >= 0 ? '+' : '') + '₹' + totalPnL.toFixed(2))
 )

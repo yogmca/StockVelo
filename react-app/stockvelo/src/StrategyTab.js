@@ -54,6 +54,16 @@ export default function StrategyTab({
         h('button', {
           onClick: () => {
             const next = !algoEnabled;
+            if (next && tradingMode === 'LIVE') {
+              const ok = window.confirm(
+                "WARNING: You are starting Auto Strategy in REAL-MONEY LIVE MODE (" + productType + ").\n\n" +
+                "• Max Capital / Stock: ₹" + algoConfig.maxCapitalPerTrade + "\n" +
+                "• Max Open Positions: " + (algoConfig.maxOpenPositions || 5) + "\n" +
+                "• Total Capital Cap: ₹" + (algoConfig.maxTotalCapital || 75000) + "\n\n" +
+                "Real orders will be placed on Angel One SmartAPI. Proceed?"
+              );
+              if (!ok) return;
+            }
             setAlgoEnabled(next);
             appendAlgoLog(next ? 'Started ' + strategyType + ' (' + tradingMode + ' / ' + productType + ')' : 'Stopped Auto Strategy', 'INFO');
           },
