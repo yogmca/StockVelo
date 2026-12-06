@@ -243,6 +243,10 @@ export function attachMcpAndAiBot(app, deps) {
         }
       }
 
+      if (Object.keys(toolContext).length === 0) {
+        toolContext.marketOverview = await tools.scan_market_sector({ sector: "ALL_NSE", limit: 6 });
+      }
+
       const geminiKey = String(process.env.GEMINI_API_KEY || "").trim();
       if (geminiKey) {
         const prompt =
