@@ -206,16 +206,38 @@ app.get('/api/market-feed/status', (req, res) => {
   });
 });
 
-app.post('/api/market-feed/watchlist', (req, res) => {
-  const { tokens } = req.body;
-  if (!Array.isArray(tokens)) {
-    return res.status(400).json({ success: false, message: 'tokens array required' });
+app.post('/api/market-feed/watchlist', async (req, res) => {
+  try {
+    const { tokens } = req.body || {};
+    if (!Array.isArray(tokens)) {
+      return res.status(400).json({ success: false, message: 'tokens array required' });
+    }
+    const cleanTokens = tokens.map((t) => String(t).trim()).filter(Boolean);
+    const activeTokens = (marketWs && typeof marketWs.setWatchlist === 'function')
+      ? marketWs.setWatchlist(cleanTokens)
+      : cleanTokens;
+    const snapQuotes = await fetchSmartApiQuotes(cleanTokens, "NSE");
+    const byTok = new Map((snapQuotes || []).map((q) => [String(q.token), q]));
+    for (const sTok of cleanTokens) {
+      const existing = byTok.get(sTok);
+      if (!existing || !existing.ltp || existing.ltp <= 0) {
+        try {
+          const candles = await fetchSmartApiCandles(sTok, "FIVE_MINUTE", 5, null, "NSE");
+          const last = candles && candles.length ? candles[candles.length - 1] : null;
+          if (last && last.close > 0) {
+            byTok.set(sTok, {
+              token: sTok, exchange: "NSE", ltp: last.close, open: last.open, high: last.high,
+              low: last.low, close: last.close, vwap: last.close, volume: last.volume || 0,
+              change: 0, pctChange: 0, totalBuyQty: 0, totalSellQty: 0, buySellImbalance: 0,
+            });
+          }
+        } catch {}
+      }
+    }
+    res.json({ success: true, watchlist: activeTokens, quotes: Array.from(byTok.values()) });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
   }
-  if (!marketWs || typeof marketWs.setWatchlist !== 'function') {
-    return res.status(400).json({ success: false, message: 'Market feed is not running' });
-  }
-  const activeTokens = marketWs.setWatchlist(tokens);
-  res.json({ success: true, watchlist: activeTokens });
 });
 
 // ===== Angel One Scrip Master Search (With Instant Fallback) =====
@@ -302,12 +324,12 @@ async function loadNseScripMaster() {
         .filter(
           (item) =>
             item.exch_seg === 'NSE' &&
-            (item.symbol.endsWith('-EQ') || item.instrumenttype === 'AMXIDX')
+            (item.symbol.endsWith("-EQ") || item.symbol.endsWith("-BE") || item.instrumenttype === "AMXIDX")
         )
         .map((item) => ({
           token: item.token,
           tradingSymbol: item.symbol,
-          symbol: item.symbol.replace('-EQ', ''),
+          symbol: item.symbol.replace(/-(EQ|BE)$/, ""),
           name: item.name,
           tradable: item.instrumenttype !== 'AMXIDX',
         }));

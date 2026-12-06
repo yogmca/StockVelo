@@ -265,12 +265,26 @@ function App() {
   const { isConnected: marketConnected, error: wsError } = useWebSocket('ws://localhost:4000/api/market-feed/wsocket', isLive, handleTick);
 
   const syncWatchlistWithBackend = (updated) => {
-    if (!isLive) return;
+    if (!Array.isArray(updated) || updated.length === 0) return;
     fetch(API_BASE + '/api/market-feed/watchlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(angelAuthToken ? { 'x-angel-token': angelAuthToken } : {}) },
       body: JSON.stringify({ tokens: updated.map((i) => i.token) }),
-    }).catch(console.error);
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.quotes)) {
+          const ts = new Date().toLocaleTimeString();
+          setLiveTicks((prev) => {
+            const next = { ...prev };
+            d.quotes.forEach((q) => {
+              if (q && q.ltp > 0) next[String(q.token).trim()] = { ...q, timestamp: ts };
+            });
+            return next;
+          });
+        }
+      })
+      .catch(console.error);
   };
 
   const addSearchedInstrument = (item) => {
