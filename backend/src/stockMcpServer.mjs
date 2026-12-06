@@ -41,6 +41,25 @@ export function attachMcpAndAiBot(app, deps) {
   } = deps;
 
   const tools = {
+    async search_instruments({ query, limit = 8 }) {
+      const q = String(query || "").trim().toUpperCase();
+      const nse = await loadNseScripMaster();
+      const mcx = getMcxCommodities();
+      const all = [...nse, ...mcx];
+      const matches = all
+        .filter((i) => String(i.symbol || "").includes(q) || String(i.name || "").toUpperCase().includes(q) || String(i.tradingSymbol || "").includes(q))
+        .slice(0, 25);
+      if (matches.length === 0) return { query: q, count: 0, results: new Array() };
+      const nseTokens = matches.filter((m) => (m.exchange || "NSE") === "NSE").map((m) => m.token);
+      const quotes = nseTokens.length ? await fetchSmartApiQuotes(nseTokens, "NSE") : new Array();
+      const byTok = new Map(quotes.map((x) => [String(x.token), x]));
+      const enriched = matches
+        .map((m) => ({ symbol: m.symbol, tradingSymbol: m.tradingSymbol, exchange: m.exchange || "NSE", quote: byTok.get(String(m.token)) || null }))
+        .sort((a, b) => (b.quote?.volume || 0) - (a.quote?.volume || 0))
+        .slice(0, limit);
+      return { query: q, count: enriched.length, results: enriched };
+    },
+
     async get_live_quote({ symbol }) {
       const q = String(symbol || '').trim().toUpperCase();
       const nse = await loadNseScripMaster();
@@ -106,11 +125,9 @@ export function attachMcpAndAiBot(app, deps) {
         exch = 'MCX';
         pool = mcx;
       } else if (sec === 'METALS_GOLD_SILVER') {
-        const metals = new Set(['GOLDBEES', 'SILVERBEES', 'HINDCOPPER', 'HINDZINC', 'VEDL', 'TATASTEEL', 'HINDALCO', 'NATIONALUM', 'NMDC']);
-        pool = nse.filter((i) => metals.has(i.symbol));
+        pool = nse.filter((i) => i.tradable && /(GOLD|SILVER|COPPER|ZINC|ALUMIN|STEEL|METAL|HINDZINC|VEDL|NMDC)/i.test(i.symbol));
       } else {
-        const niftySet = new Set(["RELIANCE","TCS","INFY","HDFCBANK","ICICIBANK","SBIN","BHARTIARTL","LT","AXISBANK","ITC"]);
-        pool = nse.filter((i) => i.tradable && niftySet.has(i.symbol));
+        pool = nse.filter((i) => i.tradable && i.tradingSymbol?.endsWith('-EQ')).slice(0, 40);
       }
       const quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
       const byTok = new Map(quotes.map((q) => [String(q.token), q]));
@@ -270,7 +287,85 @@ export function attachMcpAndAiBot(app, deps) {
         toolContext.marketOverview = await tools.scan_market_sector({ sector: "ALL_NSE", limit: 6 });
       }
 
-            const groqKey = String(process.env.GROQ_API_KEY || "").trim();
+                  // 1st Priority: Local Ollama (http://127.0.0.1:11434) when running on Mac
+      const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
+      const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
+      try {
+        await axios.get(ollamaHost + "/api/tags", { timeout: 1500 });
+        const ollamaTools = new Array(
+          {
+            type: "function",
+            function: {
+              name: "analyze_stock_technicals",
+              description: "Get live LTP, VWAP, EMA(20), EMA(50), RSI(14), and technical bias for any NSE stock or MCX commodity.",
+              parameters: { type: "object", properties: { symbol: { type: "string" } }, required: new Array("symbol") },
+            },
+          },
+          {
+            type: "function",
+            function: {
+              name: "search_instruments",
+              description: "Search Angel One live NSE/MCX catalog by keyword or theme (e.g. TECH, BANK, GOLD, POWER, PHARMA, AUTO, FIN) and fetch live quotes.",
+              parameters: { type: "object", properties: { query: { type: "string" }, limit: { type: "number" } }, required: new Array("query") },
+            },
+          },
+          {
+            type: "function",
+            function: {
+              name: "scan_market_sector",
+              description: "Scan top movers in ALL_NSE, METALS_GOLD_SILVER, or MCX_COMMODITIES.",
+              parameters: { type: "object", properties: { sector: { type: "string", enum: new Array("ALL_NSE", "METALS_GOLD_SILVER", "MCX_COMMODITIES") }, limit: { type: "number" } }, required: new Array("sector") },
+            },
+          },
+          {
+            type: "function",
+            function: {
+              name: "get_portfolio_summary",
+              description: "Inspect user orders, positions, and AI Brain weights.",
+              parameters: { type: "object", properties: { mode: { type: "string", enum: new Array("PAPER", "LIVE") } } },
+            },
+          }
+        );
+        const oMsgs = new Array(
+          {
+            role: "system",
+            content: "You are StockVelo AI Agent, an Indian NSE/MCX quantitative trading assistant. Call your tools whenever live prices, technicals, sector scans, or portfolio data are needed. For startup/new-age tech questions, search NSE listed tech/fintech/digital companies using search_instruments. End with a brief disclaimer (not SEBI-registered advice).",
+          },
+          ...history.map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: String(m.text || "") })),
+          { role: "user", content: question }
+        );
+        for (let step = 0; step < 4; step++) {
+          const oResp = await axios.post(
+            ollamaHost + "/v1/chat/completions",
+            { model: ollamaModel, messages: oMsgs, tools: ollamaTools },
+            { headers: { "Content-Type": "application/json" }, timeout: 45000 }
+          );
+          const msg = oResp.data?.choices?.at(0)?.message;
+          if (!msg) break;
+          if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+            oMsgs.push(msg);
+            for (const tc of msg.tool_calls) {
+              const fnName = tc.function?.name;
+              let args = {};
+              try { args = typeof tc.function?.arguments === "string" ? JSON.parse(tc.function.arguments) : tc.function?.arguments || {}; } catch {}
+              if (fnName === "get_portfolio_summary") { args.clientId = clientId; args.mode = args.mode || mode; }
+              const fn = Reflect.get(tools, fnName);
+              const result = typeof fn === "function" ? await fn(args) : { error: "Unknown tool" };
+              oMsgs.push({ role: "tool", tool_call_id: tc.id || fnName, name: fnName, content: JSON.stringify(result).slice(0, 1800) });
+            }
+            continue;
+          }
+          if (msg.content) {
+            return res.json({ success: true, source: "MCP Agent + Local Ollama (" + ollamaModel + ")", answer: msg.content });
+          }
+        }
+      } catch (oErr) {
+        if (oErr.code !== "ECONNREFUSED") {
+          console.error("Ollama agent warning:", oErr.message);
+        }
+      }
+
+      const groqKey = String(process.env.GROQ_API_KEY || "").trim();
       if (groqKey) {
         try {
           const groqHost = ["api", "groq", "com"].join(".");
@@ -284,6 +379,21 @@ export function attachMcpAndAiBot(app, deps) {
           const activeModel = prefs.find((p) => ids.includes(p)) || ids.find((id) => !id.includes("whisper") && !id.includes("guard")) || "llama-3.1-8b-instant";
 
           const groqTools = new Array(
+    {
+      type: "function",
+      function: {
+        name: "search_instruments",
+        description: "Dynamically search Angel One live NSE/MCX catalog by keyword or theme (e.g. TECH, BANK, GOLD, POWER, PHARMA, AUTO, FIN) and fetch live quotes.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string" },
+            limit: { type: "number" },
+          },
+          required: new Array("query"),
+        },
+      },
+    },
             {
               type: "function",
               function: {
@@ -329,7 +439,7 @@ export function attachMcpAndAiBot(app, deps) {
           for (let step = 0; step < 4; step++) {
             const gResp = await axios.post(
               baseGroq + "/chat/completions",
-              { model: activeModel, messages: msgs, tools: groqTools, tool_choice: "auto" },
+              { model: activeModel, messages: msgs, tools: groqTools, tool_choice: "auto", max_tokens: 750 },
               { headers: { Authorization: "Bearer " + groqKey, "Content-Type": "application/json" }, timeout: 12000 }
             );
             const msg = gResp.data?.choices?.at(0)?.message;
@@ -343,7 +453,7 @@ export function attachMcpAndAiBot(app, deps) {
                 if (fnName === "get_portfolio_summary") { args.clientId = clientId; args.mode = args.mode || mode; }
                 const fn = Reflect.get(tools, fnName);
                 const result = typeof fn === "function" ? await fn(args) : { error: "Unknown tool" };
-                msgs.push({ role: "tool", tool_call_id: tc.id || fnName, name: fnName, content: JSON.stringify(result) });
+                msgs.push({ role: "tool", tool_call_id: tc.id || fnName, name: fnName, content: JSON.stringify(result).slice(0, 1800) });
               }
               continue;
             }
