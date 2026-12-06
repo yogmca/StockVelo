@@ -8,7 +8,7 @@ const bodyParser = require('body-parser');
 const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
-const { startMarketFeedServer, fetchSmartApiQuotes } = require('./src/angelStream.mjs');
+const { startMarketFeedServer, fetchSmartApiQuotes, placeSmartApiOrder, fetchSmartApiFunds } = require('./src/angelStream.mjs');
 
 const app = express();
 const httpserver = http.createServer(app);
@@ -78,13 +78,7 @@ app.post('/api/orders', async (req, res) => {
     let brokerOrderId = `PAPER_${Date.now()}`;
 
     if (mode === 'LIVE') {
-      if (!marketWs || typeof marketWs.placeLiveOrder !== 'function') {
-        return res.status(400).json({
-          success: false,
-          message: 'Start Live Feed first before placing LIVE Angel One orders.',
-        });
-      }
-      const liveResp = await marketWs.placeLiveOrder({
+      const liveResp = await placeSmartApiOrder({
         tradingSymbol,
         symbolToken: token,
         transactionType: side,
@@ -440,6 +434,17 @@ app.delete("/api/ai-brain", async (req, res) => {
       await AiBrain.deleteOne({ key: "default" });
     }
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
+// Check real-money Angel One SmartAPI Available Funds & Margin
+app.get("/api/live/funds", async (req, res) => {
+  try {
+    const funds = await fetchSmartApiFunds();
+    res.json({ success: true, funds });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

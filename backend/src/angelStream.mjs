@@ -216,6 +216,90 @@ export async function fetchSmartApiQuotes(tokens) {
   });
 }
 
+
+export async function fetchSmartApiFunds() {
+  if (!sharedRestSession?.jwtToken) {
+    sharedRestSession = await getAngelSession();
+  }
+  const rmsUrl = "https://" + "apiconnect.angelone.in" + "/rest/secure/angelbroking/user/v1/getRMS";
+  const res = await axios.get(rmsUrl, {
+    headers: {
+      Authorization: `Bearer ${sharedRestSession.jwtToken}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-UserType": "USER",
+      "X-SourceID": "WEB",
+      "X-ClientLocalIP": "127.0.0.1",
+      "X-ClientPublicIP": process.env.ANGEL_PUBLIC_IP || "127.0.0.1",
+      "X-MACAddress": "00:00:00:00:00:00",
+      "X-PrivateKey": process.env.ANGEL_API_KEY,
+    },
+  });
+  if (!res.data?.status) {
+    throw new Error(res.data?.message || "Failed to fetch Angel One funds");
+  }
+  const d = res.data.data || {};
+  return {
+    availableCash: Number(d.availablecash || 0),
+    netMargin: Number(d.net || 0),
+    utilizedMargin: Number(d.utiliseddebits || 0),
+  };
+}
+
+export async function placeSmartApiOrder({
+  tradingSymbol,
+  symbolToken,
+  transactionType,
+  quantity,
+  price = 0,
+  orderType = "MARKET",
+  productType = "INTRADAY",
+}) {
+  if (!sharedRestSession?.jwtToken) {
+    sharedRestSession = await getAngelSession();
+  }
+
+  // Map UI productType to Angel One SmartAPI codes (CNC = Delivery, MIS = Intraday)
+  const rawProd = String(productType || "INTRADAY").toUpperCase();
+  const brokerProduct = rawProd === "DELIVERY" || rawProd === "CNC" ? "CNC" : "MIS";
+  const cleanTradingSymbol = String(tradingSymbol).endsWith("-EQ") ? tradingSymbol : tradingSymbol + "-EQ";
+
+  const orderUrl = "https://" + "apiconnect.angelone.in" + "/rest/secure/angelbroking/order/v1/placeOrder";
+  const payload = {
+    variety: "NORMAL",
+    tradingsymbol: cleanTradingSymbol,
+    symboltoken: String(symbolToken),
+    transactiontype: String(transactionType).toUpperCase(),
+    exchange: "NSE",
+    ordertype: String(orderType).toUpperCase(),
+    producttype: brokerProduct,
+    duration: "DAY",
+    price: String(orderType).toUpperCase() === "LIMIT" ? String(price) : "0",
+    squareoff: "0",
+    stoploss: "0",
+    quantity: String(quantity),
+  };
+
+  const res = await axios.post(orderUrl, payload, {
+    headers: {
+      Authorization: `Bearer ${sharedRestSession.jwtToken}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-UserType": "USER",
+      "X-SourceID": "WEB",
+      "X-ClientLocalIP": "127.0.0.1",
+      "X-ClientPublicIP": process.env.ANGEL_PUBLIC_IP || "127.0.0.1",
+      "X-MACAddress": "00:00:00:00:00:00",
+      "X-PrivateKey": process.env.ANGEL_API_KEY,
+    },
+  });
+
+  if (!res.data?.status || !res.data?.data?.orderid) {
+    throw new Error(res.data?.message || "Live order rejected by Angel One SmartAPI");
+  }
+  return res.data.data;
+}
+
 export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
   const wsUrl = 'wss://smartapisocket.angelone.in/smart-stream';
   let ws = null;
