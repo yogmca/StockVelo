@@ -246,7 +246,7 @@ function App() {
     if (!q) { setSearchResults(new Array()); return; }
     const timer = setTimeout(() => {
       setSearching(true);
-      fetch(API_BASE + '/api/instruments/search?sector=' + encodeURIComponent(marketSector) + '&q=' + encodeURIComponent(q))
+      fetch(API_BASE + '/api/instruments/search?sector=ALL&q=' + encodeURIComponent(q))
         .then((res) => res.json())
         .then((data) => { if (data.success) { setSearchResults(data.results); setShowDropdown(true); } })
         .catch(console.error)

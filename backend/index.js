@@ -350,7 +350,7 @@ app.get("/api/instruments/search", async (req, res) => {
           )
           .slice(0, 25);
 
-    res.json({ success: true, count: matches.length, results: matches });
+    res.json({ success: true, count: matches.length, results: matches, instruments: matches });
   } catch (err) {
     console.error("Search route error:", err);
     res.status(500).json({ success: false, message: err.message });
