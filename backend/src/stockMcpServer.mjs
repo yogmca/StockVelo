@@ -113,11 +113,26 @@ export function attachMcpAndAiBot(app, deps) {
       }
       const quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
       const byTok = new Map(quotes.map((q) => [String(q.token), q]));
-      const ranked = pool
-        .map((p) => ({ symbol: p.symbol, exchange: exch, quote: byTok.get(String(p.token)) }))
+      let ranked = pool
+        .map((p) => ({ symbol: p.symbol, token: p.token, exchange: exch, quote: byTok.get(String(p.token)) }))
         .filter((x) => x.quote && x.quote.ltp > 0)
         .sort((a, b) => Math.abs(b.quote.pctChange) - Math.abs(a.quote.pctChange))
         .slice(0, limit);
+
+      if (ranked.length === 0) {
+        for (const item of pool.slice(0, limit)) {
+          try {
+            const tech = await tools.analyze_stock_technicals({ symbol: item.symbol });
+            if (tech && tech.ltp > 0) {
+              ranked.push({
+                symbol: item.symbol,
+                exchange: exch,
+                quote: { ltp: tech.ltp, pctChange: tech.pctChange, vwap: tech.vwap, rsi14: tech.rsi14, ema20: tech.ema20, ema50: tech.ema50, bias: tech.technicalBias },
+              });
+            }
+          } catch {}
+        }
+      }
       return { sector: sec, count: ranked.length, topMovers: ranked };
     },
 
@@ -204,7 +219,7 @@ export function attachMcpAndAiBot(app, deps) {
       if (!question) return res.status(400).json({ success: false, message: 'Question is required' });
 
       const upperWords = question.toUpperCase().replace(/[^A-Z0-9& -]/g, ' ').split(/\s+/).filter(Boolean);
-      const stopWords = new Set(['WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHAT', 'IS', 'THE', 'PRICE', 'OF', 'SHOULD', 'I', 'BUY', 'SELL', 'ANALYZE', 'STOCK', 'STOCKS', 'HOW', 'ARE', 'MY', 'PORTFOLIO', 'POSITIONS', 'TODAY', 'BEST', 'TOP', 'SCAN', 'GOLD', 'SILVER', 'COPPER', 'METALS', 'MCX', 'FOR', 'IN', 'AND', 'OR', 'TO', 'A', 'AN', 'TELL', 'ME', 'ABOUT', 'RSI', 'EMA', 'TREND']);
+      const stopWords = new Set(['WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHAT', 'IS', 'THE', 'PRICE', 'OF', 'SHOULD', 'I', 'BUY', 'SELL', 'ANALYZE', 'STOCK', 'STOCKS', 'HOW', 'ARE', 'MY', 'PORTFOLIO', 'POSITIONS', 'TODAY', 'BEST', 'TOP', 'SCAN', 'METAL', 'GOLD', 'SILVER', 'COPPER', 'METALS', 'MCX', 'FOR', 'IN', 'AND', 'OR', 'TO', 'A', 'AN', 'TELL', 'ME', 'ABOUT', 'RSI', 'EMA', 'TREND']);
       const candidateSymbols = upperWords.filter((w) => w.length >= 2 && w.length <= 14 && !stopWords.has(w));
 
       const toolContext = {};
@@ -228,27 +243,33 @@ export function attachMcpAndAiBot(app, deps) {
         }
       }
 
-      const geminiKey = process.env.GEMINI_API_KEY;
+      const geminiKey = String(process.env.GEMINI_API_KEY || "").trim();
       if (geminiKey) {
-        try {
-          const geminiUrl = 'https://googleapis.com' + encodeURIComponent(geminiKey);
-          const prompt =
-            'You are StockVelo AI, an Indian NSE/MCX quantitative trading assistant. Answer concisely using ONLY the verified live market data below. Include a brief risk disclaimer (not SEBI-registered financial advice).\n\nUser Question: ' +
-            question +
-            '\n\nLive MCP Tool Data:\n' +
-            JSON.stringify(toolContext, null, 2);
-          const gRes = await axios.post(geminiUrl, {
-contents: [{ parts: [{ text: prompt }] }],
-});
-const aiText = gRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-if (aiText) {
-return res.json({ success: true, source: 'MCP + Gemini Free Tier', answer: aiText, toolContext });
-}
-} catch (gErr) {
-console.error('Gemini fallback to deterministic MCP summary:', gErr.message);
-}
-}
-const lines = new Array();
+        const prompt =
+          "You are StockVelo AI, an Indian NSE/MCX quantitative trading assistant. Answer concisely using ONLY the verified live market data below. Include a brief risk disclaimer (not SEBI-registered financial advice).\n\nUser Question: " +
+          question +
+          "\n\nLive MCP Tool Data:\n" +
+          JSON.stringify(toolContext, null, 2);
+
+        for (const modelName of ["gemini-3.5-flash-lite", "gemini-3.8-flash"]) {
+          try {
+            const geminiUrl = "https:/" + "/generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + encodeURIComponent(geminiKey);
+            const gRes = await axios.post(
+              geminiUrl,
+              { contents: [{ parts: [{ text: prompt }] }] },
+              { timeout: 8000 }
+            );
+            const aiText = gRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (aiText) {
+              return res.json({ success: true, source: "MCP + " + modelName, answer: aiText, toolContext });
+            }
+          } catch (gErr) {
+            console.error("Gemini (" + modelName + ") warning:", gErr.response?.data?.error?.message || gErr.message);
+          }
+        }
+      }
+
+      const lines = new Array();
 Object.entries(toolContext).forEach(([key, val]) => {
 if (val?.ltp) {
 lines.push(
