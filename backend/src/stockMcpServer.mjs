@@ -1,0 +1,274 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { z } from 'zod';
+import axios from 'axios';
+
+function calcEma(values, period) {
+  if (!values.length) return 0;
+  const k = 2 / (period + 1);
+  let ema = values[0];
+  for (let i = 1; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+  }
+  return ema;
+}
+
+function calcRsi(values, period = 14) {
+  if (values.length < 2) return 50;
+  let gains = 0;
+  let losses = 0;
+  const start = Math.max(1, values.length - period);
+  for (let i = start; i < values.length; i++) {
+    const diff = values[i] - values[i - 1];
+    if (diff >= 0) gains += diff;
+    else losses += Math.abs(diff);
+  }
+  const avgGain = gains / period;
+  const avgLoss = losses / period;
+  if (avgLoss === 0) return 100;
+  const rs = avgGain / avgLoss;
+  return 100 - 100 / (1 + rs);
+}
+
+export function attachMcpAndAiBot(app, deps) {
+  const {
+    loadNseScripMaster,
+    getMcxCommodities,
+    fetchSmartApiQuotes,
+    fetchSmartApiCandles,
+    getOrdersForClient,
+    getAiBrainForClient,
+  } = deps;
+
+  const tools = {
+    async get_live_quote({ symbol }) {
+      const q = String(symbol || '').trim().toUpperCase();
+      const nse = await loadNseScripMaster();
+      const mcx = getMcxCommodities();
+      const match =
+        nse.find((i) => i.symbol === q || i.tradingSymbol === q) ||
+        mcx.find((i) => i.symbol === q || i.tradingSymbol === q) ||
+        (q.length >= 5 ? nse.find((i) => i.symbol === q) : null);
+
+      if (!match) return { found: false, message: "Symbol '" + symbol + "' not found in NSE/MCX catalog." };
+      const exch = match.exchange || 'NSE';
+      const quotes = await fetchSmartApiQuotes([match.token], exch);
+      const quote = quotes[0] || null;
+      return {
+        found: true,
+        symbol: match.symbol,
+        tradingSymbol: match.tradingSymbol,
+        exchange: exch,
+        token: match.token,
+        quote,
+      };
+    },
+
+    async analyze_stock_technicals({ symbol }) {
+      const info = await tools.get_live_quote({ symbol });
+      if (!info.found) return info;
+      const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
+      const closes = candles.map((c) => c.close);
+      const ltp = info.quote?.ltp || closes[closes.length - 1] || 0;
+      const ema20 = calcEma(closes, 20);
+      const ema50 = calcEma(closes, 50);
+      const rsi14 = calcRsi(closes, 14);
+      const vwap = info.quote?.vwap || ltp;
+
+      let bias = 'NEUTRAL / SIDEWAYS';
+      if (ltp > ema20 && ema20 > ema50 && rsi14 >= 55 && rsi14 < 78) bias = 'BULLISH MOMENTUM';
+      else if (rsi14 >= 78) bias = 'OVERBOUGHT (REVERSAL WATCH)';
+      else if (rsi14 <= 30) bias = 'OVERSOLD (MEAN-REVERSION WATCH)';
+      else if (ltp < ema20 && ema20 < ema50) bias = 'BEARISH TREND';
+
+      return {
+        symbol: info.symbol,
+        exchange: info.exchange,
+        ltp,
+        pctChange: info.quote?.pctChange ?? 0,
+        vwap: Number(vwap.toFixed(2)),
+        ema20: Number(ema20.toFixed(2)),
+        ema50: Number(ema50.toFixed(2)),
+        rsi14: Number(rsi14.toFixed(1)),
+        volume: info.quote?.volume ?? 0,
+        technicalBias: bias,
+        barsAnalyzed: closes.length,
+      };
+    },
+
+    async scan_market_sector({ sector = 'ALL_NSE', limit = 5 }) {
+      const sec = String(sector).toUpperCase();
+      const nse = await loadNseScripMaster();
+      const mcx = getMcxCommodities();
+      let pool = [];
+      let exch = 'NSE';
+      if (sec === 'MCX_COMMODITIES') {
+        exch = 'MCX';
+        pool = mcx;
+      } else if (sec === 'METALS_GOLD_SILVER') {
+        const metals = new Set(['GOLDBEES', 'SILVERBEES', 'HINDCOPPER', 'HINDZINC', 'VEDL', 'TATASTEEL', 'HINDALCO', 'NATIONALUM', 'NMDC']);
+        pool = nse.filter((i) => metals.has(i.symbol));
+      } else {
+        pool = nse.filter((i) => i.tradable && i.tradingSymbol?.endsWith('-EQ')).slice(0, 25);
+      }
+      const quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
+      const byTok = new Map(quotes.map((q) => [String(q.token), q]));
+      const ranked = pool
+        .map((p) => ({ symbol: p.symbol, exchange: exch, quote: byTok.get(String(p.token)) }))
+        .filter((x) => x.quote && x.quote.ltp > 0)
+        .sort((a, b) => Math.abs(b.quote.pctChange) - Math.abs(a.quote.pctChange))
+        .slice(0, limit);
+      return { sector: sec, count: ranked.length, topMovers: ranked };
+    },
+
+    async get_portfolio_summary({ clientId = 'default', mode = 'PAPER' }) {
+      const orders = await getOrdersForClient(clientId, mode);
+      const brain = await getAiBrainForClient(clientId);
+      return {
+        clientId,
+        mode,
+        totalOrders: orders.length,
+        recentOrders: orders.slice(0, 8),
+        aiBrainWeights: brain?.regimeStats || null,
+      };
+    },
+  };
+
+  const mcpServer = new McpServer({
+    name: 'stockvelo-mcp-server',
+    version: '1.0.0',
+  });
+
+  mcpServer.tool(
+    'get_live_quote',
+    'Fetch live NSE or MCX quote (LTP, % change, VWAP, volume, buy/sell depth) for any stock or commodity symbol.',
+    { symbol: z.string().describe('Stock or commodity ticker e.g. RELIANCE, SBIN, GOLDBEES, COPPER') },
+    async ({ symbol }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.get_live_quote({ symbol }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'analyze_stock_technicals',
+    'Analyze 50-bar 5-minute intraday candles to compute EMA(20), EMA(50), RSI(14), VWAP, and technical bias.',
+    { symbol: z.string().describe('Ticker symbol to analyze e.g. INFY, TATASTEEL, SILVERBEES') },
+    async ({ symbol }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.analyze_stock_technicals({ symbol }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'scan_market_sector',
+    'Scan top movers across ALL_NSE, METALS_GOLD_SILVER, or MCX_COMMODITIES.',
+    {
+      sector: z.enum(['ALL_NSE', 'METALS_GOLD_SILVER', 'MCX_COMMODITIES']).default('ALL_NSE'),
+      limit: z.number().min(1).max(10).default(5),
+    },
+    async ({ sector, limit }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.scan_market_sector({ sector, limit }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'get_portfolio_summary',
+    'Retrieve recent orders and AI Strategy Brain weights for a client.',
+    {
+      clientId: z.string().default('default'),
+      mode: z.enum(['PAPER', 'LIVE']).default('PAPER'),
+    },
+    async ({ clientId, mode }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.get_portfolio_summary({ clientId, mode }), null, 2) }],
+    })
+  );
+
+  const transports = new Map();
+  app.get('/mcp/sse', async (req, res) => {
+    const transport = new SSEServerTransport('/mcp/messages', res);
+    transports.set(transport.sessionId, transport);
+    res.on('close', () => transports.delete(transport.sessionId));
+    await mcpServer.connect(transport);
+  });
+
+  app.post('/mcp/messages', async (req, res) => {
+    const sessionId = req.query.sessionId;
+    const transport = transports.get(sessionId);
+    if (!transport) return res.status(404).send('MCP session not found');
+    await transport.handlePostMessage(req, res);
+  });
+
+  app.post('/api/ai/chat', async (req, res) => {
+    try {
+      const question = String(req.body?.question || '').trim();
+      const clientId = String(req.headers['x-angel-client-id'] || 'default').toUpperCase();
+      const mode = String(req.body?.mode || 'PAPER').toUpperCase();
+      if (!question) return res.status(400).json({ success: false, message: 'Question is required' });
+
+      const upperWords = question.toUpperCase().replace(/[^A-Z0-9& -]/g, ' ').split(/\s+/).filter(Boolean);
+      const stopWords = new Set(['WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHAT', 'IS', 'THE', 'PRICE', 'OF', 'SHOULD', 'I', 'BUY', 'SELL', 'ANALYZE', 'STOCK', 'STOCKS', 'HOW', 'ARE', 'MY', 'PORTFOLIO', 'POSITIONS', 'TODAY', 'BEST', 'TOP', 'SCAN', 'GOLD', 'SILVER', 'COPPER', 'METALS', 'MCX', 'FOR', 'IN', 'AND', 'OR', 'TO', 'A', 'AN', 'TELL', 'ME', 'ABOUT', 'RSI', 'EMA', 'TREND']);
+      const candidateSymbols = upperWords.filter((w) => w.length >= 2 && w.length <= 14 && !stopWords.has(w));
+
+      const toolContext = {};
+      if (/PORTFOLIO|POSITION|ORDER|P&L|PNL|BRAIN|HISTORY/i.test(question)) {
+        toolContext.portfolio = await tools.get_portfolio_summary({ clientId, mode });
+      }
+      if (/GOLD|SILVER|COPPER|METAL/i.test(question)) {
+        toolContext.metalsScan = await tools.scan_market_sector({ sector: 'METALS_GOLD_SILVER', limit: 5 });
+      }
+      if (/MCX|COMMODIT/i.test(question)) {
+        toolContext.mcxScan = await tools.scan_market_sector({ sector: 'MCX_COMMODITIES', limit: 5 });
+      }
+      if (/TOP|SCAN|MOVER|GAIN|BEST/i.test(question) && !toolContext.metalsScan && !toolContext.mcxScan) {
+        toolContext.topScan = await tools.scan_market_sector({ sector: 'ALL_NSE', limit: 5 });
+      }
+
+      for (const sym of candidateSymbols.slice(0, 2)) {
+        const tech = await tools.analyze_stock_technicals({ symbol: sym });
+        if (tech && tech.ltp) {
+          toolContext[sym] = tech;
+        }
+      }
+
+      const geminiKey = process.env.GEMINI_API_KEY;
+      if (geminiKey) {
+        try {
+          const geminiUrl = 'https://googleapis.com' + encodeURIComponent(geminiKey);
+          const prompt =
+            'You are StockVelo AI, an Indian NSE/MCX quantitative trading assistant. Answer concisely using ONLY the verified live market data below. Include a brief risk disclaimer (not SEBI-registered financial advice).\n\nUser Question: ' +
+            question +
+            '\n\nLive MCP Tool Data:\n' +
+            JSON.stringify(toolContext, null, 2);
+          const gRes = await axios.post(geminiUrl, {
+contents: [{ parts: [{ text: prompt }] }],
+});
+const aiText = gRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+if (aiText) {
+return res.json({ success: true, source: 'MCP + Gemini Free Tier', answer: aiText, toolContext });
+}
+} catch (gErr) {
+console.error('Gemini fallback to deterministic MCP summary:', gErr.message);
+}
+}
+const lines = new Array();
+Object.entries(toolContext).forEach(([key, val]) => {
+if (val?.ltp) {
+lines.push(
+'• ' + val.symbol + ' (' + val.exchange + '): LTP ₹' + val.ltp +
+' (' + (val.pctChange >= 0 ? '+' : '') + Number(val.pctChange).toFixed(2) + '%) | VWAP ₹' + val.vwap +
+' | EMA20/50: ' + val.ema20 + '/' + val.ema50 + ' | RSI(14): ' + val.rsi14 + ' -> Bias: ' + val.technicalBias
+);
+} else if (val?.topMovers) {
+const list = val.topMovers.map((m) => m.symbol + ' ₹' + m.quote.ltp + ' (' + (m.quote.pctChange >= 0 ? '+' : '') + m.quote.pctChange.toFixed(2) + '%)').join(', ');
+lines.push('• ' + val.sector + ' Top Movers: ' + (list || 'No active quotes'));
+} else if (val?.totalOrders !== undefined) {
+lines.push('• ' + val.mode + ' Portfolio (' + val.clientId + '): ' + val.totalOrders + ' total orders recorded.');
+}
+});
+const fallbackAnswer = lines.length
+? 'Live StockVelo MCP Analysis:\n' + lines.join('\n') + '\n\n(Note: Informational market telemetry only—not SEBI-registered investment advice.)'
+: 'I checked your StockVelo MCP tools, but could not match a specific NSE/MCX ticker in "' + question + '". Try asking about a stock symbol (e.g., "Analyze RELIANCE and SBIN"), "Scan gold and silver", or "Show my portfolio".';
+res.json({ success: true, source: 'MCP Live Tools (Zero-Key)', answer: fallbackAnswer, toolContext });
+} catch (err) {
+res.status(500).json({ success: false, message: err.message });
+}
+});
+}

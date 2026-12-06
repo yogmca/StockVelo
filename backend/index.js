@@ -16,6 +16,7 @@ const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
 const { startMarketFeedServer, fetchSmartApiQuotes, fetchSmartApiCandles, placeSmartApiOrder, fetchSmartApiFunds, setUserOAuthSession, clearUserOAuthSession } = require('./src/angelStream.mjs');
+const { attachMcpAndAiBot } = require('./src/stockMcpServer.mjs');
 
 const app = express();
 const httpserver = http.createServer(app);
@@ -596,6 +597,25 @@ app.post("/api/market/candles/seed", async (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
+});
+
+
+attachMcpAndAiBot(app, {
+  loadNseScripMaster,
+  getMcxCommodities: () => mcxCommodityCache,
+  fetchSmartApiQuotes,
+  fetchSmartApiCandles,
+  getOrdersForClient: async (clientId, mode) => {
+    if (dbConnected) return Order.find({ clientId, mode }).sort({ timestamp: -1 }).limit(15).lean();
+    return memoryOrders.filter((o) => o.clientId === clientId && o.mode === mode).slice(0, 15);
+  },
+  getAiBrainForClient: async (clientId) => {
+    if (dbConnected) {
+      const doc = await AiBrain.findOne({ key: clientId }).lean();
+      return doc ? doc.state : null;
+    }
+    return memoryAiBrainByUser.get(clientId) || null;
+  },
 });
 
 httpserver.listen(PORT, () => {

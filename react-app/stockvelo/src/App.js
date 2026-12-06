@@ -3,6 +3,7 @@ import './App.css';
 import { computeIndicators, evaluateStrategySignal } from './strategyEngine';
 import { loadAiBrain, fetchCloudAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome } from './aiStrategyBrain';
 import StrategyTab from './StrategyTab';
+import AiChatTab from './AiChatTab';
 import { HomeTab, WatchlistTab, TradeTab, PositionsTab, HistoryTab } from './MarketTabs';
 
 const h = React.createElement;
@@ -664,7 +665,8 @@ const tabs = [
 { id: 'home', label: 'Home' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'trade', label: 'Trade' },
 { id: 'positions', label: 'Positions (' + openPositions.length + ')' },
 { id: 'strategy', label: algoEnabled ? 'Auto Strategy [ON]' : 'Auto Strategy' },
-{ id: 'history', label: 'History' },
+{ id: 'ai', label: 'AI Assistant' },
+    { id: 'history', label: 'History' },
 ];
 const searchProps = { searchQuery, setSearchQuery, searchResults, setSearchResults, searching, showDropdown, setShowDropdown, addSearchedInstrument, instrumentByToken, tab };
 const btnStyle = (active, bg) => ({ background: active ? bg : '#e5e7eb', color: active ? '#fff' : '#111', border: 'none', padding: '6px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer' });
@@ -732,7 +734,8 @@ tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getSto
 tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
 tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()) }),
-tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
+tab === 'ai' && h(AiChatTab, { apiBase: API_BASE, tradingMode, angelClientId }),
+        tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 ),
       showAngelLoginModal && h("div", {
         style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }

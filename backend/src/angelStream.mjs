@@ -220,7 +220,7 @@ export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE"
   }));
 }
 
-export async function fetchSmartApiQuotes(tokens, defaultExchange = "NSE") {
+export async function fetchSmartApiQuotes(tokens, defaultExchange = "NSE", explicitAuthToken = null) {
   const cleaned = [...new Set(tokens.map((t) => String(t).trim()).filter(Boolean))].slice(0, 50);
   if (!cleaned.length) return [];
   let activeToken = explicitAuthToken || sharedRestSession?.jwtToken;
