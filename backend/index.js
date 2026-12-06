@@ -130,6 +130,18 @@ app.delete('/api/orders/paper', async (req, res) => {
   }
 });
 
+app.delete('/api/orders/live', async (req, res) => {
+  try {
+    if (dbConnected) {
+      await Order.deleteMany({ mode: 'LIVE' });
+    }
+    memoryOrders = memoryOrders.filter((o) => o.mode !== 'LIVE');
+    res.json({ success: true, message: 'Live test orders cleared' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // ===== Live Market Feed WebSocket Endpoints =====
 
 let marketWs = null;
