@@ -26,7 +26,7 @@ export default function AiChatTab({ apiBase, tradingMode, angelClientId }) {
           'Content-Type': 'application/json',
           ...(angelClientId ? { 'x-angel-client-id': angelClientId } : {}),
         },
-        body: JSON.stringify({ question: q, mode: tradingMode }),
+        body: JSON.stringify({ question: q, mode: tradingMode, history: messages.slice(-4) }),
       });
       const data = await res.json();
       setMessages((prev) =>

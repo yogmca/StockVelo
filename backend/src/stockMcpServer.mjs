@@ -215,13 +215,24 @@ export function attachMcpAndAiBot(app, deps) {
   app.post('/api/ai/chat', async (req, res) => {
     try {
       const question = String(req.body?.question || '').trim();
+      const history = Array.isArray(req.body?.history) ? req.body.history.slice(-4) : [];
       const clientId = String(req.headers['x-angel-client-id'] || 'default').toUpperCase();
       const mode = String(req.body?.mode || 'PAPER').toUpperCase();
       if (!question) return res.status(400).json({ success: false, message: 'Question is required' });
 
       const upperWords = question.toUpperCase().replace(/[^A-Z0-9& -]/g, ' ').split(/\s+/).filter(Boolean);
-      const stopWords = new Set(['TOMORROW', 'YESTERDAY', 'WEEK', 'MONTH', 'ANY', 'SOME', 'MORE', 'BEST', 'NEXT', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHAT', 'IS', 'THE', 'PRICE', 'OF', 'SHOULD', 'I', 'BUY', 'SELL', 'ANALYZE', 'STOCK', 'STOCKS', 'HOW', 'ARE', 'MY', 'PORTFOLIO', 'POSITIONS', 'TODAY', 'BEST', 'TOP', 'SCAN', 'METAL', 'GOLD', 'SILVER', 'COPPER', 'METALS', 'MCX', 'FOR', 'IN', 'AND', 'OR', 'TO', 'A', 'AN', 'TELL', 'ME', 'ABOUT', 'RSI', 'EMA', 'TREND']);
-      const candidateSymbols = upperWords.filter((w) => w.length >= 2 && w.length <= 14 && !stopWords.has(w));
+      const stopWords = new Set(['IT', 'ON', 'AT', 'BY', 'AS', 'SO', 'IF', 'DO', 'GO', 'UP', 'NO', 'WE', 'HE', 'BE', 'AM', 'TOMORROW', 'YESTERDAY', 'WEEK', 'MONTH', 'ANY', 'SOME', 'MORE', 'BEST', 'NEXT', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHICH', 'GOOD', 'INVEST', 'INVESTING', 'BETTER', 'SAFE', 'PROFIT', 'GIVE', 'SHOW', 'LIST', 'FIND', 'CHECK', 'COMPARE', 'VS', 'WITH', 'CAN', 'YOU', 'MY', 'OUR', 'WHAT', 'IS', 'THE', 'PRICE', 'OF', 'SHOULD', 'I', 'BUY', 'SELL', 'ANALYZE', 'STOCK', 'STOCKS', 'HOW', 'ARE', 'MY', 'PORTFOLIO', 'POSITIONS', 'TODAY', 'BEST', 'TOP', 'SCAN', 'METAL', 'GOLD', 'SILVER', 'COPPER', 'METALS', 'MCX', 'FOR', 'IN', 'AND', 'OR', 'TO', 'A', 'AN', 'TELL', 'ME', 'ABOUT', 'RSI', 'EMA', 'TREND']);
+      let candidateSymbols = upperWords.filter((w) => w.length >= 2 && w.length <= 14 && !stopWords.has(w));
+      // If user asks a follow-up (e.g. "is it good to invest"), inherit the ticker from the previous turn
+      if (candidateSymbols.length === 0 && history.length > 0) {
+        const nseAll = await loadNseScripMaster();
+        const mcxAll = getMcxCommodities();
+        const validSyms = new Set([...nseAll.map((i) => i.symbol), ...mcxAll.map((i) => i.symbol)]);
+        const userPrevText = history.filter((m) => m.role === "user").map((m) => String(m.text || "")).join(" ").toUpperCase();
+        const prevWords = userPrevText.replace(/[^A-Z0-9& -]/g, " ").split(/\s+/).filter(Boolean);
+        const matchedPrev = prevWords.filter((w) => !stopWords.has(w) && validSyms.has(w));
+        if (matchedPrev.length > 0) candidateSymbols = [matchedPrev[matchedPrev.length - 1]];
+      }
 
       const toolContext = {};
       if (/PORTFOLIO|POSITION|ORDER|P&L|PNL|BRAIN|HISTORY/i.test(question)) {
@@ -262,7 +273,7 @@ export function attachMcpAndAiBot(app, deps) {
             const gRes = await axios.post(
               geminiUrl,
               { contents: [{ parts: [{ text: prompt }] }] },
-              { timeout: 8000 }
+              { timeout: 12000 }
             );
             const aiText = gRes.data?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (aiText) {
