@@ -485,9 +485,13 @@ const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
 if (pos) peakPriceByTokenRef.current[token] = peakPrice;
 let reservedOpenCount = openPositions.length;
 let reservedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
-const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain) : algoConfig;
+const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
+const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
+const liveMarketRegime = liveNiftyLtp <= 0 ? 'SIDEWAYS' : liveNiftyPct >= 0.2 ? 'BULLISH' : liveNiftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
+const marketContext = { marketRegime: liveMarketRegime, niftyPct: liveNiftyPct, productType };
+const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
       const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
-        ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind))
+        ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext))
         : strategyType;
       const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
 if (!signal) return;

@@ -81,7 +81,7 @@ export function resetAiBrain() {
   return fresh;
 }
 
-export function selectOptimalRegime(brain, ind) {
+export function selectOptimalRegime(brain, ind, marketContext = {}) {
   const stats = brain.regimeStats;
   const scoreRegime = (name, marketFit) => {
     const s = stats[name] || { trades: 0, wins: 0, netPnL: 0, weight: 1.0 };
@@ -93,22 +93,33 @@ export function selectOptimalRegime(brain, ind) {
   const isSideways = ind.adx14 < 20;
   const isStrongMover = Math.abs(ind.ltp - ind.vwap) / Math.max(ind.vwap, 1) >= 0.006;
 
+  const regime = marketContext.marketRegime || 'SIDEWAYS';
+  const isDirectionalIndex = regime === 'BULLISH' || regime === 'BEARISH';
   const candidates = [
     { name: 'TOP_RISING_REVERSAL', score: scoreRegime('TOP_RISING_REVERSAL', isStrongMover ? 1.3 : 0.9) },
-    { name: 'VWAP_PULLBACK', score: scoreRegime('VWAP_PULLBACK', isTrending ? 1.2 : 0.8) },
-    { name: 'ORB', score: scoreRegime('ORB', ind.adx14 >= 24 ? 1.25 : 0.7) },
-    { name: 'MEAN_REVERSION', score: scoreRegime('MEAN_REVERSION', isSideways ? 1.3 : 0.6) },
-    { name: 'AGGRESSIVE_MOMENTUM_GAMBLE', score: scoreRegime('AGGRESSIVE_MOMENTUM_GAMBLE', (isTrending && isStrongMover) ? 1.35 : 0.85) },
+    { name: 'VWAP_PULLBACK', score: scoreRegime('VWAP_PULLBACK', isTrending ? (isDirectionalIndex ? 1.35 : 1.2) : 0.8) },
+    { name: 'ORB', score: scoreRegime('ORB', ind.adx14 >= 24 ? (isDirectionalIndex ? 1.35 : 1.25) : 0.7) },
+    { name: 'MEAN_REVERSION', score: scoreRegime('MEAN_REVERSION', isSideways ? (regime === 'SIDEWAYS' ? 1.4 : 1.25) : 0.6) },
+    { name: 'AGGRESSIVE_MOMENTUM_GAMBLE', score: scoreRegime('AGGRESSIVE_MOMENTUM_GAMBLE', (isTrending && isStrongMover) ? (isDirectionalIndex ? 1.45 : 1.3) : 0.85) },
   ];
 
   candidates.sort((a, b) => b.score - a.score);
   return candidates[0].name;
 }
 
-export function getAdaptedConfig(baseConfig, brain) {
+export function getAdaptedConfig(baseConfig, brain, marketContext = {}) {
   const adj = brain.learnedAdjustments;
+  const regime = marketContext.marketRegime || 'SIDEWAYS';
+  const isIntraday = marketContext.productType === 'INTRADAY';
+  // Suppress short-selling when NIFTY 50 is BULLISH; auto-enable intraday shorting when NIFTY 50 turns BEARISH
+  const autoAllowShortSell = regime === 'BULLISH'
+    ? false
+    : regime === 'BEARISH'
+    ? isIntraday
+    : Boolean(baseConfig.allowShortSell);
   return {
     ...baseConfig,
+    allowShortSell: autoAllowShortSell,
     rsiBuyThreshold: Math.min(72, Math.max(50, baseConfig.rsiBuyThreshold + adj.rsiDelta)),
     adxTrendMin: Math.min(35, Math.max(15, baseConfig.adxTrendMin + adj.adxDelta)),
     minBuyImbalancePct: Math.min(25, Math.max(2, baseConfig.minBuyImbalancePct + adj.imbalanceDelta)),
