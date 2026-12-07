@@ -441,15 +441,23 @@ const totalUnrealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.unreal
 const totalHoldingsCurrent = useMemo(() => openPositions.filter((p) => p.productType === "DELIVERY").reduce((s, p) => s + p.currentValue, 0), [openPositions]);
   const totalIntradayExposure = useMemo(() => openPositions.filter((p) => p.productType === "INTRADAY").reduce((s, p) => s + p.currentValue, 0), [openPositions]);
 const totalPnL = totalRealizedPnL + totalUnrealizedPnL;
+const squaringOffRef = useRef(false);
 const squareOffAll = useCallback(async (isAuto = false) => {
-if (openPositions.length === 0) return;
+if (squaringOffRef.current || openPositions.length === 0) return;
 if (!isAuto && !window.confirm('Square off all ' + openPositions.length + ' open ' + tradingMode + ' positions?')) return;
-for (const pos of openPositions) {
-await executeOrder({ token: pos.token, side: pos.netQty > 0 ? 'SELL' : 'BUY', quantity: Math.abs(pos.netQty), product: pos.productType, isAuto });
+squaringOffRef.current = true;
+try {
+  const snapshot = [...openPositions];
+  for (const pos of snapshot) {
+    await executeOrder({ token: pos.token, side: pos.netQty > 0 ? 'SELL' : 'BUY', quantity: Math.abs(pos.netQty), product: pos.productType, isAuto: true });
+    await new Promise((r) => setTimeout(r, 60));
+  }
+} finally {
+  squaringOffRef.current = false;
 }
 }, [openPositions, tradingMode, executeOrder]);
 useEffect(() => {
-if (!algoEnabled) return;
+if (!algoEnabled || squaringOffRef.current) return;
 const now = Date.now();
 const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
 if (totalPnL <= -1500 && openPositions.length > 0) {
@@ -700,9 +708,11 @@ peakPriceByTokenRef.current = {};
 setOrders(new Array());
 };
   useEffect(() => {
-    if (Array.isArray(openPositions) && openPositions.length > 0) {
+    if (!Array.isArray(openPositions) || openPositions.length === 0) return;
+    const t = setTimeout(() => {
       syncWatchlistWithBackend(openPositions.map((p) => ({ token: p.token })));
-    }
+    }, 800);
+    return () => clearTimeout(t);
   }, [openPositions.length]);
 const visibleInstruments = useMemo(() => instruments.slice(0, visibleCount), [instruments, visibleCount]);
 const tabs = [
