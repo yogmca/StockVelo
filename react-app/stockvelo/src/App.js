@@ -88,6 +88,7 @@ function App() {
   const [limitPrice, setLimitPrice] = useState('');
 
   const [algoEnabled, setAlgoEnabled] = useState(false);
+  const [premarketBrief, setPremarketBrief] = useState(() => { try { return JSON.parse(sessionStorage.getItem('sv_premarket_brief') || 'null'); } catch { return null; } });
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
   const [strategyType, setStrategyType] = useState(() => localStorage.getItem('sv_strategy_type') || 'AI_AUTO_ADAPTIVE');
   const [marketSector, setMarketSector] = useState('ALL_NSE');
@@ -839,7 +840,7 @@ tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getSt
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
 tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
-tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()) }),
+tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, premarketBrief, setPremarketBrief: (val) => { setPremarketBrief(val); try { sessionStorage.setItem('sv_premarket_brief', JSON.stringify(val)); } catch {} }, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()), onLoadCatalystStocks: (cats) => { const valid = (cats || []).filter((c) => c && c.token); if (!valid.length) return; setInstruments((prev) => { const seen = new Set(prev.map((p) => String(p.token))); const add = valid.filter((c) => !seen.has(String(c.token))).map((c) => ({ ...c, fallbackPrice: c.quote?.ltp || 0 })); return [...add, ...prev]; }); setAlgoConfig((prev) => ({ ...prev, selectedTokens: Array.from(new Set([...valid.map((c) => String(c.token)), ...(prev.selectedTokens || [])])).slice(0, 20) })); syncWatchlistWithBackend(valid); appendAlgoLog('Loaded ' + valid.length + ' Pre-Market Catalyst stocks into Auto Strategy watchlist!', 'INFO'); } }),
 tab === 'ai' && h(AiChatTab, { apiBase: API_BASE, tradingMode, angelClientId }),
         tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 ),

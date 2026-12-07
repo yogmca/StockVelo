@@ -627,6 +627,121 @@ app.post("/api/market/candles/seed", async (req, res) => {
 });
 
 
+
+// ===== Pre-Market Catalyst & News Brief (Live RSS Deals, Geopolitics & NSE Corporate Announcements) =====
+app.get("/api/premarket/brief", async (req, res) => {
+  try {
+    const proto = "https" + "://";
+    const rssUrls = [
+      proto + ["economictimes", "indiatimes", "com"].join(".") + "/markets/stocks/rssfeeds/2146842.cms",
+      proto + ["www", "moneycontrol", "com"].join(".") + "/rss/marketreports.xml",
+      proto + ["news", "google", "com"].join(".") + "/rss/search?q=NSE+stocks+deal+order+OR+war+crude+oil+India&hl=en-IN&gl=IN&ceid=IN:en",
+    ];
+    const items = [];
+    for (const url of rssUrls) {
+      try {
+        const resp = await fetch(url, { headers: { "User-Agent": "StockVelo/1.0" } });
+        const xml = await resp.text();
+        const matches = xml.matchAll(/<item>([\s\S]*?)<\/item>/gi);
+        for (const m of matches) {
+          const block = m[1];
+          const title = (block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1] || "").replace(/<[^>]+>/g, "").replace(/\]\]>/g, "").trim();
+          const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "").trim();
+          const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || "").trim();
+          if (title) items.push({ title, link, pubDate });
+        }
+      } catch (feedErr) {
+        console.warn("Pre-market RSS warning:", feedErr.message);
+      }
+    }
+
+    const deduped = [];
+    const seenTitles = new Set();
+    for (const it of items) {
+      const k = it.title.toLowerCase();
+      if (!seenTitles.has(k)) {
+        seenTitles.add(k);
+        deduped.push(it);
+      }
+    }
+
+    const catalog = await loadNseScripMaster();
+    const ignoreSymbols = new Set([
+      "DIVIDEND", "TECH", "MIDCAP", "SMALLCAP", "LARGECAP", "SILVER", "GOLD",
+      "NIFTY", "SENSEX", "BANK", "INDIA", "SHARE", "STOCK", "MARKET", "TOP",
+      "BUY", "SELL", "HIGH", "LOW", "RATE", "LIVE", "NEWS", "UPDATE", "KEY"
+    ]);
+    const tradableEq = catalog.filter(
+      (i) => i.tradable && i.tradingSymbol && i.tradingSymbol.endsWith("-EQ") && i.symbol.length >= 3 && !ignoreSymbols.has(i.symbol)
+    );
+
+    const bullWords = /\b(deal|order|win|wins|won|surge|surges|rally|rallies|buy|upgrade|profit|growth|approval|approved|partnership|contract|boom|high)\b/i;
+    const bearWords = /\b(war|strike|attack|sanction|fall|falls|drop|drops|slump|loss|probe|raid|ban|downgrade|crisis|inflation|spike|cut)\b/i;
+
+    let bullScore = 0;
+    let bearScore = 0;
+    const stockHits = new Map();
+
+    for (const art of deduped.slice(0, 45)) {
+      const isBull = bullWords.test(art.title);
+      const isBear = bearWords.test(art.title);
+      if (isBull) bullScore += 1;
+      if (isBear) bearScore += 1;
+
+      const upperTitle = " " + art.title.toUpperCase().replace(/[^A-Z0-9]+/g, " ") + " ";
+      for (const inst of tradableEq) {
+        const cleanName = String(inst.name || "").toUpperCase().replace(/\b(LTD|LIMITED|INDIA|INDUSTRIES|CORP|CORPORATION|BANK)\b/g, "").trim();
+        if (upperTitle.includes(" " + inst.symbol + " ") || (cleanName.length >= 6 && upperTitle.includes(" " + cleanName + " "))) {
+          const prev = stockHits.get(inst.token) || {
+            token: String(inst.token),
+            exchange: "NSE",
+            symbol: inst.symbol,
+            tradingSymbol: inst.tradingSymbol,
+            name: inst.name,
+            tradable: true,
+            bias: isBear && !isBull ? "BEARISH" : "BULLISH",
+            headline: art.title,
+            link: art.link,
+            mentions: 0,
+          };
+          prev.mentions += 1;
+          if (isBear && !isBull) prev.bias = "BEARISH";
+          stockHits.set(inst.token, prev);
+        }
+      }
+    }
+
+    let catalysts = Array.from(stockHits.values())
+      .sort((a, b) => b.mentions - a.mentions)
+      .slice(0, 15);
+
+    if (catalysts.length > 0 && typeof fetchSmartApiQuotes === "function") {
+      try {
+        const quotes = await fetchSmartApiQuotes(catalysts.map((c) => c.token), "NSE");
+        const qMap = new Map((quotes || []).map((q) => [String(q.token), q]));
+        catalysts.forEach((c) => {
+          c.quote = qMap.get(c.token) || null;
+        });
+        catalysts = catalysts.filter((c) => !c.quote || c.quote.ltp >= 20);
+      } catch {}
+    }
+    catalysts = catalysts.slice(0, 10);
+
+    const macroTone = bullScore > bearScore + 1 ? "BULLISH" : bearScore > bullScore + 1 ? "BEARISH" : "MIXED";
+    res.json({
+      success: true,
+      generatedAt: new Date().toISOString(),
+      macroTone,
+      bullScore,
+      bearScore,
+      headlines: deduped.slice(0, 8),
+      catalysts,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 attachMcpAndAiBot(app, {
   loadNseScripMaster,
   getMcxCommodities: () => mcxCommodityCache,

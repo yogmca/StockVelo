@@ -9,7 +9,26 @@ export default function StrategyTab({
   instruments, instrumentByToken, priceHistoryRef, liveTicks,
   algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick,
   autoScanEnabled, setAutoScanEnabled, runAutoMarketScan,
+  onLoadCatalystStocks, premarketBrief, setPremarketBrief,
 }) {
+  const [briefLoading, setBriefLoading] = useState(false);
+  const fetchPremarketBrief = async () => {
+    setBriefLoading(true);
+    try {
+      const res = await fetch('http://localhost:4000/api/premarket/brief');
+      const data = await res.json();
+      if (data.success) {
+        setPremarketBrief(data);
+        if (typeof appendAlgoLog === 'function') {
+          appendAlgoLog('Pre-Market Brief: ' + data.macroTone + ' macro tone | ' + (data.catalysts?.length || 0) + ' catalyst NSE stocks found', 'INFO');
+        }
+      }
+    } catch (e) {
+      if (typeof appendAlgoLog === 'function') appendAlgoLog('Pre-Market Brief error: ' + e.message, 'INFO');
+    } finally {
+      setBriefLoading(false);
+    }
+  };
   const [scanning, setScanning] = useState(false);
 
   const toggleAlgoToken = (token) => {
@@ -46,6 +65,11 @@ export default function StrategyTab({
         h('small', { style: { color: '#555' } }, 'Mode: ', h('strong', null, tradingMode), ' (' + productType + ') | Auto-discovers NSE stocks & executes BUY / SELL signals')
       ),
       h('div', { style: { display: 'flex', gap: 8 } },
+        h('button', {
+          disabled: briefLoading,
+          onClick: fetchPremarketBrief,
+          style: { background: '#7c3aed', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' },
+        }, briefLoading ? 'Scanning Overnight News...' : 'Pre-Market Catalyst & News Brief'),
         h('button', {
           disabled: scanning,
           onClick: handleManualScan,
@@ -101,6 +125,40 @@ export default function StrategyTab({
       )
     ),
 
+    premarketBrief && h('div', { style: { padding: 12, background: '#faf5ff', borderRadius: 6, border: '1px solid #d8b4fe', marginBottom: 12, fontSize: 12 } },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
+        h('div', null,
+          h('strong', { style: { color: '#6b21a8', fontSize: 13 } }, 'Pre-Market Catalyst & Overnight News Brief '),
+          h('span', { style: { padding: '2px 8px', borderRadius: 999, fontWeight: 700, fontSize: 11, background: premarketBrief.macroTone === 'BULLISH' ? '#dcfce7' : premarketBrief.macroTone === 'BEARISH' ? '#fee2e2' : '#fef3c7', color: premarketBrief.macroTone === 'BULLISH' ? '#166534' : premarketBrief.macroTone === 'BEARISH' ? '#991b1b' : '#92400e' } }, 'Macro Tone: ' + premarketBrief.macroTone)
+        ),
+        premarketBrief.catalysts && premarketBrief.catalysts.length > 0 && h('button', {
+          onClick: () => onLoadCatalystStocks && onLoadCatalystStocks(premarketBrief.catalysts),
+          style: { background: '#6b21a8', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer', fontSize: 11 }
+        }, 'Load ' + premarketBrief.catalysts.length + ' Catalyst Stocks into Auto Strategy')
+      ),
+      premarketBrief.catalysts && premarketBrief.catalysts.length > 0
+        ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 6, marginBottom: 8 } },
+            premarketBrief.catalysts.map((c) =>
+              h('div', { key: c.token, style: { background: '#fff', padding: 8, borderRadius: 4, border: '1px solid #e9d5ff' } },
+                h('div', { style: { display: 'flex', justifyContent: 'space-between', fontWeight: 700 } },
+                  h('span', null, c.symbol + (c.quote?.ltp ? ' (₹' + c.quote.ltp.toFixed(2) + ')' : '')),
+                  h('span', { style: { color: c.bias === 'BEARISH' ? '#c62828' : '#0f766e', fontSize: 11 } }, c.bias)
+                ),
+                h('div', { style: { color: '#4b5563', fontSize: 11, marginTop: 3 } }, c.headline)
+              )
+            )
+          )
+        : h('div', { style: { color: '#555', marginBottom: 6 } }, 'No direct NSE ticker matches in latest headlines — review macro cues below:'),
+      h('div', { style: { borderTop: '1px solid #e9d5ff', paddingTop: 6 } },
+        h('strong', { style: { fontSize: 11, color: '#4b5563' } }, 'Latest Overnight Deals, Macro & Geopolitical Headlines:'),
+        (premarketBrief.headlines || []).slice(0, 5).map((hl, idx) =>
+          h('div', { key: idx, style: { marginTop: 3 } },
+            '• ',
+            hl.link ? h('a', { href: hl.link, target: '_blank', rel: 'noreferrer', style: { color: '#1d4ed8', textDecoration: 'none' } }, hl.title) : hl.title
+          )
+        )
+      )
+    ),
     aiBrain && h("div", { style: { padding: 12, background: "#f5f3ff", borderRadius: 6, border: "1px solid #c4b5fd", marginBottom: 12, fontSize: 12 } },
       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 } },
         h("strong", { style: { color: "#5b21b6", fontSize: 13 } }, "AI Strategy Brain — Live Reinforcement Memory & Auto-Tuning"),
