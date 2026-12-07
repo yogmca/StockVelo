@@ -63,6 +63,8 @@ export function computeIndicators(history, tick, fallbackPrice) {
   const series = history && history.length > 0 ? history : [ltp];
   return {
     ltp,
+    count: series.length,
+    minBars: 15,
     ema20: calcEMA(series, 20),
     ema50: calcEMA(series, 50),
     rsi14: calcRSI(series, 14),
@@ -91,7 +93,22 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     if (strategyType === 'VWAP_PULLBACK' && ltp < vwap && profitPct > 0.15) return { action: 'SELL', isExit: true, reason: 'Opposite VWAP close' };
     if ((strategyType === 'ORB' || strategyType === 'TOP_RISING_REVERSAL') && peakPrice > pos.avgPrice && ltp <= atrTrailStop) return { action: 'SELL', isExit: true, reason: 'ATR Trailing Stop hit' };
     if (profitPct <= -config.hardStopLossPct) return { action: 'SELL', isExit: true, reverseTo: (strategyType === 'TOP_RISING_REVERSAL' && canShort) ? 'SELL' : null, reason: 'Long Reversal Stop (' + profitPct.toFixed(2) + '%)' };
-    return null;
+    if (strategyType === 'AGGRESSIVE_MOMENTUM_GAMBLE') {
+    if ((ind.count || 0) < (ind.minBars || 15)) return null;
+    const minBuyRsi = Number(config.rsiBuyThreshold ?? 55);
+    const maxSellRsi = 100 - minBuyRsi;
+    const minTrendAdx = Number(config.adxTrendMin ?? 22);
+    const minSpike = Number(config.minVolSpike ?? 1.2);
+    const vwapSpreadPct = vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0;
+    if (ltp > vwap && ltp >= ema20 && rsi14 >= minBuyRsi && adx14 >= minTrendAdx && volRatio >= minSpike) {
+      return { action: 'BUY', isExit: false, reason: 'Momentum Gamble Long (+' + vwapSpreadPct.toFixed(2) + '% vs VWAP | RSI=' + rsi14.toFixed(1) + ' | ADX=' + adx14.toFixed(1) + ')' };
+    }
+    if (canShort && ltp < vwap && ltp <= ema20 && rsi14 <= maxSellRsi && adx14 >= minTrendAdx && volRatio >= minSpike) {
+      return { action: 'SELL', isExit: false, reason: 'Momentum Gamble Short (' + vwapSpreadPct.toFixed(2) + '% vs VWAP | RSI=' + rsi14.toFixed(1) + ' | ADX=' + adx14.toFixed(1) + ')' };
+    }
+  }
+
+  return null;
   }
 
   // 2. EXIT SHORT POSITION (BUY TO COVER)
@@ -141,6 +158,21 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     }
     if (canShort && adx14 < config.adxSidewaysMax && ltp >= bb.upper && rsi14 >= (100 - config.rsiOversold)) {
       return { action: 'SELL', isExit: false, reason: 'Overbought Upper BB Short | RSI=' + rsi14.toFixed(1) };
+    }
+  }
+
+  if (strategyType === 'AGGRESSIVE_MOMENTUM_GAMBLE') {
+    if ((ind.count || 0) < (ind.minBars || 15)) return null;
+    const minBuyRsi = Number(config.rsiBuyThreshold ?? 55);
+    const maxSellRsi = 100 - minBuyRsi;
+    const minTrendAdx = Number(config.adxTrendMin ?? 20);
+    const minSpike = Number(config.minVolSpike ?? 1.2);
+    const vwapSpreadPct = vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0;
+    if (ltp > vwap && ltp >= ema20 && rsi14 >= minBuyRsi && adx14 >= minTrendAdx && volRatio >= minSpike) {
+      return { action: 'BUY', isExit: false, reason: 'Momentum Gamble Long (+' + vwapSpreadPct.toFixed(2) + '% vs VWAP | RSI=' + rsi14.toFixed(1) + ' | ADX=' + adx14.toFixed(1) + ')' };
+    }
+    if (canShort && ltp < vwap && ltp <= ema20 && rsi14 <= maxSellRsi && adx14 >= minTrendAdx && volRatio >= minSpike) {
+      return { action: 'SELL', isExit: false, reason: 'Momentum Gamble Short (' + vwapSpreadPct.toFixed(2) + '% vs VWAP | RSI=' + rsi14.toFixed(1) + ' | ADX=' + adx14.toFixed(1) + ')' };
     }
   }
 

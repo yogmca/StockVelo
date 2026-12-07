@@ -7,6 +7,7 @@ const DEFAULT_BRAIN_STATE = {
     VWAP_PULLBACK: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
     ORB: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
     MEAN_REVERSION: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
+    AGGRESSIVE_MOMENTUM_GAMBLE: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
   },
   lossStreak: 0,
   winStreak: 0,
@@ -97,6 +98,7 @@ export function selectOptimalRegime(brain, ind) {
     { name: 'VWAP_PULLBACK', score: scoreRegime('VWAP_PULLBACK', isTrending ? 1.2 : 0.8) },
     { name: 'ORB', score: scoreRegime('ORB', ind.adx14 >= 24 ? 1.25 : 0.7) },
     { name: 'MEAN_REVERSION', score: scoreRegime('MEAN_REVERSION', isSideways ? 1.3 : 0.6) },
+    { name: 'AGGRESSIVE_MOMENTUM_GAMBLE', score: scoreRegime('AGGRESSIVE_MOMENTUM_GAMBLE', (isTrending && isStrongMover) ? 1.35 : 0.85) },
   ];
 
   candidates.sort((a, b) => b.score - a.score);

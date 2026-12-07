@@ -460,8 +460,9 @@ useEffect(() => {
 if (!algoEnabled || squaringOffRef.current) return;
 const now = Date.now();
 const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
-if (totalPnL <= -1500 && openPositions.length > 0) {
-      appendAlgoLog("Daily Max Loss Guard (-₹1500) hit. Squaring off & pausing strategy!", "SELL");
+const maxDailyLoss = Number(algoConfig.maxDailyLoss || 5000);
+if (totalPnL <= -maxDailyLoss && openPositions.length > 0) {
+      appendAlgoLog("Daily Max Loss Guard (-₹" + maxDailyLoss + ") hit. Squaring off & pausing strategy!", "SELL");
       squareOffAll(true);
       setAlgoEnabled(false);
       return;
@@ -482,6 +483,8 @@ const pos = openByToken.get(token);
 const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
 const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
 if (pos) peakPriceByTokenRef.current[token] = peakPrice;
+let reservedOpenCount = openPositions.length;
+let reservedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
 const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain) : algoConfig;
       const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
         ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind))
@@ -489,12 +492,13 @@ const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(a
       const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
 if (!signal) return;
 if (!signal.isExit) {
-        if (openPositions.length >= (algoConfig.maxOpenPositions || 5)) return;
-        const deployedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
+        if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) return;
+        const deployedCapital = reservedCapital;
         if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) return;
       }
       const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
 if (qty < 1) return;
+if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
 inFlightTokensRef.current.add(token);
 cooldownUntilRef.current[token] = Date.now() + 8000;
 appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
@@ -679,28 +683,49 @@ inFlightTokensRef.current.delete(token);
   }, [openPositions, executeOrder, appendAlgoLog]);
 
   const simulateRegimeTick = (mode) => {
-setLiveTicks((prev) => {
-const updated = { ...prev };
-instruments.forEach((inst) => {
-if (!inst.tradable) return;
-const base = prev[inst.token]?.ltp ?? inst.fallbackPrice ?? 1000;
-const step = mode === 'BREAKOUT' ? 1.008 : mode === 'PROFIT' ? 1.018 : 0.985;
-const nextLtp = Number((base * step).toFixed(2));
-const hist = priceHistoryRef.current[inst.token] || [base * 0.99, base * 0.995, base];
-const nextHist = mode === 'MEAN_REV' ? [...hist, base, base * 1.002, base * 0.999, nextLtp] : [...hist, base * 1.002, base * 1.005, nextLtp];
-priceHistoryRef.current[inst.token] = nextHist.slice(-60);
-updated[inst.token] = {
-...(prev[inst.token] || {}), token: inst.token, ltp: nextLtp, vwap: prev[inst.token]?.vwap || base,
-orbHigh: base * 1.004, orbLow: base * 0.995, volRatio: 1.9, open: prev[inst.token]?.open || base,
-high: Math.max(prev[inst.token]?.high || nextLtp, nextLtp), low: Math.min(prev[inst.token]?.low || nextLtp, nextLtp),
-change: nextLtp - base, pctChange: (step - 1) * 100,
-totalBuyQty: mode === 'MEAN_REV' ? 40000 : 88000, totalSellQty: mode === 'MEAN_REV' ? 75000 : 38000,
-buySellImbalance: mode === 'MEAN_REV' ? -30 : 39.6, timestamp: new Date().toLocaleTimeString(),
-};
-});
-return updated;
-});
-};
+    const tradableTokens = instruments.filter((i) => i.tradable && i.token !== "99926000").slice(0, 8).map((i) => i.token);
+    if (tradableTokens.length > 0 && (!algoConfig.selectedTokens || algoConfig.selectedTokens.length === 0)) {
+      setAlgoConfig((prev) => ({ ...prev, selectedTokens: tradableTokens }));
+    }
+    setLiveTicks((prev) => {
+      const updated = { ...prev };
+      const targetTokens = Array.from(new Set([...(algoConfig.selectedTokens || []), ...instruments.filter((i) => i.tradable).map((i) => i.token)]));
+      targetTokens.forEach((tok) => {
+        const inst = instrumentByToken.get(tok);
+        if (!inst || !inst.tradable) return;
+        const base = prev[inst.token]?.ltp ?? inst.fallbackPrice ?? 1000;
+        const isUp = mode === 'BREAKOUT' || mode === 'PROFIT';
+        const step = mode === 'BREAKOUT' ? 1.012 : mode === 'PROFIT' ? 1.022 : 0.982;
+        const nextLtp = Number((base * step).toFixed(2));
+        const ramp = Array.from({ length: 55 }, (_, idx) => {
+          const frac = (idx - 54) / 55;
+          const mult = isUp ? (1 + frac * 0.03) : (1 - frac * 0.03);
+          return Number((base * mult).toFixed(2));
+        });
+        const nextHist = [...ramp, nextLtp];
+        priceHistoryRef.current[inst.token] = nextHist.slice(-60);
+        updated[inst.token] = {
+          ...(prev[inst.token] || {}),
+          token: inst.token,
+          ltp: nextLtp,
+          vwap: Number((isUp ? nextLtp * 0.992 : nextLtp * 1.008).toFixed(2)),
+          orbHigh: Number((base * 1.004).toFixed(2)),
+          orbLow: Number((base * 0.995).toFixed(2)),
+          volRatio: 2.1,
+          open: prev[inst.token]?.open || base,
+          high: Math.max(prev[inst.token]?.high || nextLtp, nextLtp),
+          low: Math.min(prev[inst.token]?.low || nextLtp, nextLtp),
+          change: nextLtp - base,
+          pctChange: (step - 1) * 100,
+          totalBuyQty: isUp ? 92000 : 35000,
+          totalSellQty: isUp ? 36000 : 91000,
+          buySellImbalance: isUp ? 42.5 : -42.5,
+          timestamp: new Date().toLocaleTimeString(),
+        };
+      });
+      return updated;
+    });
+  };
 const clearPaperOrders = async () => {
 if (!window.confirm('Clear all Paper Trading orders and reset positions?')) return;
 await fetch(API_BASE + '/api/orders/paper', { method: 'DELETE' });

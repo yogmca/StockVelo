@@ -96,7 +96,8 @@ export default function StrategyTab({
         h('option', { value: 'TOP_RISING_REVERSAL' }, '1. Intraday Top Rising Momentum + Reversal Flip (Buys Top Gainers + Reverses at Threshold)'),
         h('option', { value: 'VWAP_PULLBACK' }, '2. VWAP + Momentum Pullback (Trend: EMA20/50 + RSI 14 + Volume Imbalance)'),
         h('option', { value: 'ORB' }, '3. Opening Range Breakout — ORB (15m Breakout/Breakdown + ADX 14 > 22 + ATR Stop)'),
-        h('option', { value: 'MEAN_REVERSION' }, '3. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)')
+        h('option', { value: 'MEAN_REVERSION' }, '4. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)'),
+        h('option', { value: 'AGGRESSIVE_MOMENTUM_GAMBLE' }, '5. Aggressive Momentum Gamble (Bi-Directional Top +ve/-ve Trend Rider + Dynamic ATR Trail)')
       )
     ),
 
@@ -111,10 +112,10 @@ export default function StrategyTab({
         h("span", null, "AI Position Sizing: ", h("strong", null, (aiBrain.learnedAdjustments.sizeMultiplier * 100).toFixed(0) + "%")),
         h("span", null, "Streak: ", h("strong", null, aiBrain.winStreak > 0 ? aiBrain.winStreak + "W" : aiBrain.lossStreak > 0 ? aiBrain.lossStreak + "L" : "0"))
       ),
-      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 8 } },
+      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", alignItems: "stretch", gap: 8 } },
         Object.entries(aiBrain.regimeStats).map(([name, s]) =>
           h("div", { key: name, style: { background: "#fff", padding: 8, borderRadius: 4, border: "1px solid #ddd" } },
-            h("div", { style: { fontWeight: 700, fontSize: 11 } }, name),
+            h("div", { style: { fontWeight: 700, fontSize: 11, lineHeight: 1.25, marginBottom: 3 } }, name.replace(/_/g, " ")),
             h("div", null, "Trades: " + s.trades + " | Win: " + (s.trades > 0 ? Math.round((s.wins / s.trades) * 100) : 0) + "% | Weight: " + s.weight + "x"),
             h("div", { style: { color: s.netPnL >= 0 ? "#0f766e" : "#c62828", fontWeight: 600 } }, "Net P&L: ₹" + s.netPnL.toFixed(2))
           )
