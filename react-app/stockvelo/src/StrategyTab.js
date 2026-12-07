@@ -91,11 +91,11 @@ export default function StrategyTab({
     ),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
       h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
-      h('select', { value: strategyType, onChange: (e) => setStrategyType(e.target.value), style: { width: '100%', padding: 8, fontWeight: 600 } },
+      h('select', { value: strategyType, onChange: (e) => { const next = e.target.value; setStrategyType(next); if (typeof appendAlgoLog === 'function') appendAlgoLog('Switched Strategy Regime -> ' + next); }, style: { width: '100%', padding: 8, fontWeight: 600 } },
         h('option', { value: 'AI_AUTO_ADAPTIVE' }, '0. AI Adaptive Brain (Self-Learning Multi-Strategy Selector & Auto-Tuner)'),
         h('option', { value: 'TOP_RISING_REVERSAL' }, '1. Intraday Top Rising Momentum + Reversal Flip (Buys Top Gainers + Reverses at Threshold)'),
         h('option', { value: 'VWAP_PULLBACK' }, '2. VWAP + Momentum Pullback (Trend: EMA20/50 + RSI 14 + Volume Imbalance)'),
-        h('option', { value: 'ORB' }, '2. Opening Range Breakout — ORB (15m Breakout/Breakdown + ADX 14 > 22 + ATR Stop)'),
+        h('option', { value: 'ORB' }, '3. Opening Range Breakout — ORB (15m Breakout/Breakdown + ADX 14 > 22 + ATR Stop)'),
         h('option', { value: 'MEAN_REVERSION' }, '3. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)')
       )
     ),

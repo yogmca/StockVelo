@@ -89,13 +89,30 @@ function App() {
 
   const [algoEnabled, setAlgoEnabled] = useState(false);
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
-  const [strategyType, setStrategyType] = useState('AI_AUTO_ADAPTIVE');
+  const [strategyType, setStrategyType] = useState(() => localStorage.getItem('sv_strategy_type') || 'AI_AUTO_ADAPTIVE');
   const [marketSector, setMarketSector] = useState('ALL_NSE');
-  const [algoConfig, setAlgoConfig] = useState({
+  const [algoConfig, setAlgoConfig] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("sv_algo_config") || "null");
+      return saved ? { ...{
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
     targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
     portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
+  }, ...saved } : {
+    rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
+    minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
+    targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
+    portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
+  };
+    } catch {
+      return {
+    rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
+    minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
+    targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
+    portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
+  };
+    }
   });
   const [algoLogs, setAlgoLogs] = useState(new Array());
   const [aiBrain, setAiBrain] = useState(() => loadAiBrain());
@@ -255,6 +272,14 @@ function App() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+    useEffect(() => {
+    try { localStorage.setItem("sv_strategy_type", strategyType); } catch {}
+  }, [strategyType]);
+  useEffect(() => {
+    try { localStorage.setItem("sv_algo_config", JSON.stringify(algoConfig)); } catch {}
+  }, [algoConfig]);
+
+  
   const handleTick = useCallback((data) => {
     const token = String(data.token).trim();
     const hist = priceHistoryRef.current[token] || new Array();
@@ -269,7 +294,7 @@ function App() {
     fetch(API_BASE + '/api/market-feed/watchlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(angelAuthToken ? { 'x-angel-token': angelAuthToken } : {}) },
-      body: JSON.stringify({ tokens: updated.map((i) => i.token) }),
+      body: JSON.stringify({ tokens: Array.from(new Set([...updated.map((i) => String(i.token)), ...(openPositions || []).map((p) => String(p.token))])) }),
     })
       .then((r) => r.json())
       .then((d) => {
@@ -328,7 +353,7 @@ function App() {
   }, [liveTicks, instrumentByToken, lastOrderPriceByToken]);
 
   const appendAlgoLog = useCallback((message, type = 'INFO') => {
-    setAlgoLogs((prev) => [{ id: String(Date.now()) + '_' + String(Math.random()), time: new Date().toLocaleTimeString(), type, message }, ...prev.slice(0, 49)]);
+    setAlgoLogs((prev) => [{ id: String(Date.now()) + '_' + String(Math.random()), time: new Date().toLocaleTimeString(), type, message }, ...prev.slice(0, 120)]);
   }, new Array());
 
   const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false }) => {
@@ -362,7 +387,7 @@ return false;
 }, [instrumentByToken, orders, tradingMode, productType, getStockPrice, appendAlgoLog]);
 const positions = useMemo(() => {
     const map = {};
-    [...orders].reverse().forEach((o) => {
+[...orders].reverse().forEach((o) => {
       if (o.status !== "EXECUTED") return;
       const prod = (o.productType || "DELIVERY").toUpperCase();
       const key = o.token + "_" + prod;
@@ -488,7 +513,7 @@ inFlightTokensRef.current.delete(token);
   
   const seededTokensRef = useRef(new Set());
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
-    const unseeded = [...new Set(tokensToSeed.map(String))].filter((t) => t !== "99926000" && !seededTokensRef.current.has(t)).slice(0, 12);
+    const unseeded = [...new Set(tokensToSeed.map(String))].filter((t) => t !== "99926000" && !seededTokensRef.current.has(t)).slice(0, 120);
     if (!unseeded.length) return;
     unseeded.forEach((t) => seededTokensRef.current.add(t));
     try {
@@ -538,7 +563,7 @@ inFlightTokensRef.current.delete(token);
             tradable: true,
             fallbackPrice: c.quote?.ltp || 0,
           }));
-        return [...added, ...prev].slice(0, 45);
+        return [...added, ...prev].slice(0, 120);
       });
       setLiveTicks((prev) => {
         const next = { ...prev };
@@ -602,7 +627,7 @@ inFlightTokensRef.current.delete(token);
       seedHistoricalCandles(scannedTokens);
       setAlgoConfig((prev) => ({
         ...prev,
-        selectedTokens: Array.from(new Set([...scannedTokens, ...prev.selectedTokens])).slice(0, 30),
+        selectedTokens: Array.from(new Set([...scannedTokens, ...prev.selectedTokens])).slice(0, 120),
       }));
       appendAlgoLog("SmartAPI Scanner loaded: " + data.candidates.map((c) => c.symbol + (c.quote?.ltp ? " (₹" + c.quote.ltp + ")" : "")).join(", "), "INFO");
     } catch (err) {
@@ -674,6 +699,11 @@ await fetch(API_BASE + '/api/orders/paper', { method: 'DELETE' });
 peakPriceByTokenRef.current = {};
 setOrders(new Array());
 };
+  useEffect(() => {
+    if (Array.isArray(openPositions) && openPositions.length > 0) {
+      syncWatchlistWithBackend(openPositions.map((p) => ({ token: p.token })));
+    }
+  }, [openPositions.length]);
 const visibleInstruments = useMemo(() => instruments.slice(0, visibleCount), [instruments, visibleCount]);
 const tabs = [
 { id: 'home', label: 'Home' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'trade', label: 'Trade' },
