@@ -739,6 +739,9 @@ setOrders(new Array());
     }, 800);
     return () => clearTimeout(t);
   }, [openPositions.length]);
+  useEffect(() => {
+    syncWatchlistWithBackend([{ token: "99926000" }, { token: "99926009" }]);
+  }, []);
 const visibleInstruments = useMemo(() => instruments.slice(0, visibleCount), [instruments, visibleCount]);
 const tabs = [
 { id: 'home', label: 'Home' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'trade', label: 'Trade' },
@@ -749,8 +752,28 @@ const tabs = [
 ];
 const searchProps = { searchQuery, setSearchQuery, searchResults, setSearchResults, searching, showDropdown, setShowDropdown, addSearchedInstrument, instrumentByToken, tab };
 const btnStyle = (active, bg) => ({ background: active ? bg : '#e5e7eb', color: active ? '#fff' : '#111', border: 'none', padding: '6px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer' });
+const niftyTick = liveTicks['99926000'] || {};
+const bankNiftyTick = liveTicks['99926009'] || {};
+const niftyLtp = Number(niftyTick.ltp || 0);
+const niftyPct = Number(niftyTick.pctChange || 0);
+const bankNiftyLtp = Number(bankNiftyTick.ltp || 0);
+const bankNiftyPct = Number(bankNiftyTick.pctChange || 0);
+const marketRegimeLabel = niftyLtp <= 0 ? 'AWAITING FEED' : niftyPct >= 0.2 ? 'BULLISH' : niftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
+const marketRegimeStyle = marketRegimeLabel === 'BULLISH'
+  ? { background: '#dcfce7', color: '#166534', border: '1px solid #86efac' }
+  : marketRegimeLabel === 'BEARISH'
+  ? { background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5' }
+  : { background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' };
 return h('div', { style: { padding: 20, maxWidth: 1000, margin: '0 auto', fontFamily: 'sans-serif', textAlign: 'left' } },
-h('h1', { style: { marginTop: 0 } }, 'StockVelo Trading System'),
+h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 } },
+  h('h1', { style: { margin: 0 } }, 'StockVelo Trading System'),
+  h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '6px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 12 } },
+    h('span', null, h('strong', null, 'NIFTY 50: '), niftyLtp > 0 ? '₹' + niftyLtp.toFixed(2) + ' (' + (niftyPct >= 0 ? '+' : '') + niftyPct.toFixed(2) + '%)' : '—'),
+    h('span', { style: { color: '#94a3b8' } }, '|'),
+    h('span', null, h('strong', null, 'BANK NIFTY: '), bankNiftyLtp > 0 ? '₹' + bankNiftyLtp.toFixed(2) + ' (' + (bankNiftyPct >= 0 ? '+' : '') + bankNiftyPct.toFixed(2) + '%)' : '—'),
+    h('span', { style: { ...marketRegimeStyle, padding: '2px 8px', borderRadius: 999, fontWeight: 700, fontSize: 11 } }, marketRegimeLabel)
+  )
+),
 h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 15 } },
 h('button', { onClick: startMarketFeed, disabled: isLive }, 'Start Live Feed'),
 h('button', { onClick: stopMarketFeed, disabled: !isLive }, 'Stop Live Feed'),

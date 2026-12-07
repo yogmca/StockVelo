@@ -212,11 +212,11 @@ app.post('/api/market-feed/watchlist', async (req, res) => {
     if (!Array.isArray(tokens)) {
       return res.status(400).json({ success: false, message: 'tokens array required' });
     }
-    const cleanTokens = tokens.map((t) => String(t).trim()).filter(Boolean);
+    const cleanTokens = Array.from(new Set(["99926000", "99926009", ...tokens.map((t) => String(t).trim()).filter(Boolean)]));
     const activeTokens = (marketWs && typeof marketWs.setWatchlist === 'function')
       ? marketWs.setWatchlist(cleanTokens)
       : cleanTokens;
-    const snapQuotes = await fetchSmartApiQuotes(cleanTokens, "NSE");
+    let snapQuotes = []; try { snapQuotes = await fetchSmartApiQuotes(cleanTokens, "NSE"); } catch (qErr) { console.warn("Watchlist quote warning:", qErr.message); }
     const byTok = new Map((snapQuotes || []).map((q) => [String(q.token), q]));
     for (const sTok of cleanTokens) {
       const existing = byTok.get(sTok);
