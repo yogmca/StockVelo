@@ -176,5 +176,64 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     }
   }
 
+  // 6. TREND_FOLLOWER — Pyramids into strong trends, exits on dip or trailing stop
+  if (strategyType === 'TREND_FOLLOWER') {
+    const pctChange = tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0);
+    const minPct = Number(config.trendMinPctChange ?? 0.5);
+    const targetPct = Number(config.trendTargetPct ?? 1.0);
+    const trailPct = Number(config.trendTrailPct ?? 0.8);
+    const maxPyramid = Number(config.trendMaxPyramid ?? 3);
+    const trendEma = ind.ema20 || ltp;
+    const maxPyramidQty = Math.floor((algoConfig.maxCapitalPerTrade || 15000) * maxPyramid / ltp);
+
+    // ----- EXIT LONG (SELL) -----
+    if (netQty > 0) {
+      const profitPct = ((ltp - pos.avgPrice) / pos.avgPrice) * 100;
+      const trailStop = peakPrice * (1 - trailPct / 100);
+      if (profitPct >= targetPct) {
+        return { action: 'SELL', isExit: true, reason: 'Trend Follower Long Target (+' + profitPct.toFixed(2) + '%)' };
+      }
+      if (ltp < trendEma && profitPct > 0) {
+        return { action: 'SELL', isExit: true, reason: 'Trend Follower Long Trend-Break (below EMA20)' };
+      }
+      if (ltp <= trailStop) {
+        return { action: 'SELL', isExit: true, reason: 'Trend Follower Long Trailing Stop' };
+      }
+      if (profitPct <= -config.hardStopLossPct) {
+        return { action: 'SELL', isExit: true, reason: 'Trend Follower Long Hard Stop (' + profitPct.toFixed(2) + '%)' };
+      }
+    }
+
+    // ----- EXIT SHORT (BUY TO COVER) -----
+    if (netQty < 0) {
+      const profitPct = ((pos.avgPrice - ltp) / pos.avgPrice) * 100;
+      const trailStop = peakPrice * (1 + trailPct / 100);
+      if (profitPct >= targetPct) {
+        return { action: 'BUY', isExit: true, reason: 'Trend Follower Short Target (+' + profitPct.toFixed(2) + '%)' };
+      }
+      if (ltp > trendEma && profitPct > 0) {
+        return { action: 'BUY', isExit: true, reason: 'Trend Follower Short Trend-Break (above EMA20)' };
+      }
+      if (ltp >= trailStop) {
+        return { action: 'BUY', isExit: true, reason: 'Trend Follower Short Trailing Stop' };
+      }
+      if (profitPct <= -config.hardStopLossPct) {
+        return { action: 'BUY', isExit: true, reason: 'Trend Follower Short Hard Stop (' + profitPct.toFixed(2) + '%)' };
+      }
+    }
+
+    // ----- ENTRY / PYRAMID LONG (trending up) -----
+    if (pctChange >= minPct && ltp >= trendEma && rsi14 >= config.rsiBuyThreshold && imbalance >= config.minBuyImbalancePct) {
+      if (netQty > 0 && Math.abs(netQty) >= maxPyramidQty) return null;
+      return { action: 'BUY', isExit: false, reason: 'Trend Follower ' + (netQty > 0 ? 'Pyramid ' : '') + 'Long (+' + pctChange.toFixed(2) + '%) | EMA20=' + trendEma.toFixed(2) };
+    }
+
+    // ----- ENTRY / PYRAMID SHORT (trending down) -----
+    if (canShort && pctChange <= -minPct && ltp <= trendEma && rsi14 <= (100 - config.rsiBuyThreshold) && imbalance <= -config.minBuyImbalancePct) {
+      if (netQty < 0 && Math.abs(netQty) >= maxPyramidQty) return null;
+      return { action: 'SELL', isExit: false, reason: 'Trend Follower ' + (netQty < 0 ? 'Pyramid ' : '') + 'Short (' + pctChange.toFixed(2) + '%) | EMA20=' + trendEma.toFixed(2) };
+    }
+  }
+
   return null;
 }

@@ -126,6 +126,18 @@ export default function StrategyTab({
         }),
         productType === 'INTRADAY' ? 'Enable Bi-Directional Trading (Long BUY & Intraday Short SELL)' : 'Bi-Directional Shorting (Switch Product to INTRADAY to enable Short SELL)'
       )
+      ),
+    strategyType === 'TREND_FOLLOWER' && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, padding: 12, background: '#eef6ff', borderRadius: 6, border: '1px solid #b6d4fe', marginBottom: 12, fontSize: 13 } },
+      h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 } },
+        'Min Trend %: ',
+        h('input', { type: 'number', step: '0.1', value: algoConfig.trendMinPctChange, onChange: (e) => setAlgoConfig((p) => ({ ...p, trendMinPctChange: Number(e.target.value) })), style: { width: '70px', padding: 5 } }),
+        ' Target %: ',
+        h('input', { type: 'number', step: '0.1', value: algoConfig.trendTargetPct, onChange: (e) => setAlgoConfig((p) => ({ ...p, trendTargetPct: Number(e.target.value) })), style: { width: '70px', padding: 5 } }),
+        ' Trail %: ',
+        h('input', { type: 'number', step: '0.1', value: algoConfig.trendTrailPct, onChange: (e) => setAlgoConfig((p) => ({ ...p, trendTrailPct: Number(e.target.value) })), style: { width: '70px', padding: 5 } }),
+        ' Max Pyramid: ',
+        h('input', { type: 'number', step: '1', value: algoConfig.trendMaxPyramid, onChange: (e) => setAlgoConfig((p) => ({ ...p, trendMaxPyramid: Number(e.target.value) })), style: { width: '70px', padding: 5 } }),
+      ),
     ),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
       h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
@@ -135,7 +147,8 @@ export default function StrategyTab({
         h('option', { value: 'VWAP_PULLBACK' }, '2. VWAP + Momentum Pullback (Trend: EMA20/50 + RSI 14 + Volume Imbalance)'),
         h('option', { value: 'ORB' }, '3. Opening Range Breakout — ORB (15m Breakout/Breakdown + ADX 14 > 22 + ATR Stop)'),
         h('option', { value: 'MEAN_REVERSION' }, '4. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)'),
-        h('option', { value: 'AGGRESSIVE_MOMENTUM_GAMBLE' }, '5. Aggressive Momentum Gamble (Bi-Directional Top +ve/-ve Trend Rider + Dynamic ATR Trail)')
+        h('option', { value: 'AGGRESSIVE_MOMENTUM_GAMBLE' }, '5. Aggressive Momentum Gamble (Bi-Directional Top +ve/-ve Trend Rider + Dynamic ATR Trail)'),
+        h('option', { value: 'TREND_FOLLOWER' }, '6. Trend Follower (Pyramids into Uptrends/Downtrends, Trailing Stop + Profit Target)')
       )
     ),
 
