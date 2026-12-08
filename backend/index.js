@@ -485,8 +485,42 @@ httpserver.on('upgrade', (request, socket, head) => {
     wss.handleUpgrade(request, socket, head, (clientWs) => {
       wss.emit('connection', clientWs, request);
       console.log('✅ Frontend client connected via WebSocket upgrade');
-      clientWs.on('error', console.error);
-      clientWs.on('close', () => console.log('🔌 Frontend client disconnected'));
+
+      let clientIsAlive = true;
+      clientWs.on('pong', () => {
+        clientIsAlive = true;
+      });
+
+      clientWs.on('message', (message) => {
+        try {
+          const parsed = JSON.parse(message.toString());
+          if (parsed && parsed.type === 'ping') {
+            clientWs.send(JSON.stringify({ type: 'pong' }));
+          }
+        } catch (e) {
+          // ignore non-json messages
+        }
+      });
+
+      const pingInterval = setInterval(() => {
+        if (clientWs.readyState === WebSocket.OPEN) {
+          if (!clientIsAlive) {
+            return clientWs.terminate();
+          }
+          clientIsAlive = false;
+          try { clientWs.ping(); } catch (e) { clientWs.terminate(); }
+        }
+      }, 25000);
+
+      clientWs.on('error', (err) => {
+        clearInterval(pingInterval);
+        console.error('Client WebSocket error:', err);
+      });
+
+      clientWs.on('close', () => {
+        clearInterval(pingInterval);
+        console.log('🔌 Frontend client disconnected');
+      });
     });
   } else {
     socket.destroy();

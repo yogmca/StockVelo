@@ -30,27 +30,93 @@ function useWebSocket(url, isLive, onTick) {
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState('');
   const wsRef = useRef(null);
+  const reconnectTimeoutRef = useRef(null);
+  const pingIntervalRef = useRef(null);
 
   useEffect(() => {
-    if (!isLive) { wsRef.current?.close(); setIsConnected(false); return; }
+    if (!isLive) {
+      wsRef.current?.close();
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
+      setIsConnected(false);
+      return;
+    }
+
     let mounted = true;
-    fetch(API_BASE + '/api/market-feed/status')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!mounted) return;
-        if (data.success && data.status === 'running') {
-          const socket = new WebSocket(url);
-          wsRef.current = socket;
-          socket.onopen = () => { setIsConnected(true); setError(''); };
-          socket.onmessage = (e) => { try { onTick(JSON.parse(e.data)); } catch (err) { console.error(err); } };
-          socket.onerror = () => { setIsConnected(false); setError('WebSocket error'); };
-          socket.onclose = () => setIsConnected(false);
-        } else {
-          setError('Market feed is not running on server');
-        }
-      })
-      .catch(() => setError('Cannot reach backend server'));
-    return () => { mounted = false; wsRef.current?.close(); };
+
+    const connectWs = () => {
+      fetch(API_BASE + '/api/market-feed/status')
+        .then((res) => res.json())
+        .then((data) => {
+          if (!mounted) return;
+          if (data.success && data.status === 'running') {
+            const socket = new WebSocket(url);
+            wsRef.current = socket;
+
+            socket.onopen = () => {
+              if (!mounted) return;
+              setIsConnected(true);
+              setError('');
+              if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
+              pingIntervalRef.current = setInterval(() => {
+                if (socket.readyState === WebSocket.OPEN) {
+                  try { socket.send(JSON.stringify({ type: 'ping' })); } catch (e) { console.error(e); }
+                }
+              }, 25000);
+            };
+
+            socket.onmessage = (e) => {
+              try {
+                const parsed = JSON.parse(e.data);
+                if (parsed && parsed.type === 'pong') return;
+                onTick(parsed);
+              } catch (err) { console.error(err); }
+            };
+
+            socket.onerror = () => {
+              if (!mounted) return;
+              setIsConnected(false);
+              setError('WebSocket error');
+            };
+
+            socket.onclose = () => {
+              if (!mounted) return;
+              setIsConnected(false);
+              if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
+              // Auto-reconnect on idle/drop when isLive is true
+              if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+              reconnectTimeoutRef.current = setTimeout(() => {
+                if (mounted && isLive) {
+                  connectWs();
+                }
+              }, 3000);
+            };
+          } else {
+            setError('Market feed is not running on server');
+            if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+            reconnectTimeoutRef.current = setTimeout(() => {
+              if (mounted && isLive) connectWs();
+            }, 5000);
+          }
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setError('Cannot reach backend server');
+          if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = setTimeout(() => {
+            if (mounted && isLive) connectWs();
+          }, 5000);
+        });
+    };
+
+    connectWs();
+
+    return () => {
+      mounted = false;
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
+      wsRef.current?.close();
+    };
   }, [url, isLive, onTick]);
 
   return { isConnected, error };
