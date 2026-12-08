@@ -10,6 +10,7 @@ export default function StrategyTab({
   algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick,
   autoScanEnabled, setAutoScanEnabled, runAutoMarketScan,
   onLoadCatalystStocks, premarketBrief, setPremarketBrief,
+  squareOffAll, openPositions,
 }) {
   const [briefLoading, setBriefLoading] = useState(false);
   const fetchPremarketBrief = async () => {
@@ -76,7 +77,7 @@ export default function StrategyTab({
           style: { background: '#1d4ed8', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' },
         }, scanning ? 'Scanning SmartAPI...' : 'Scan & Load Top NSE Stocks'),
         h('button', {
-          onClick: () => {
+          onClick: async () => {
             const next = !algoEnabled;
             if (next && tradingMode === 'LIVE') {
               const ok = window.confirm(
@@ -87,6 +88,19 @@ export default function StrategyTab({
                 "Real orders will be placed on Angel One SmartAPI. Proceed?"
               );
               if (!ok) return;
+            }
+            // When stopping, offer to square off all open positions first so P&L freezes
+            if (!next && openPositions.length > 0) {
+              const sqOff = window.confirm(
+                "Stop Auto Strategy?\\n\\n" +
+                "You have " + openPositions.length + " open " + tradingMode + " position(s).\\n" +
+                "Square off all open positions now to lock in P&L?\\n\\n" +
+                "• OK = Square off all positions, then stop strategy\\n" +
+                "• Cancel = Stop strategy but keep positions open (P&L will keep moving with live ticks)"
+              );
+              if (sqOff) {
+                await squareOffAll(true);
+              }
             }
             setAlgoEnabled(next);
             appendAlgoLog(next ? 'Started ' + strategyType + ' (' + tradingMode + ' / ' + productType + ')' : 'Stopped Auto Strategy', 'INFO');
