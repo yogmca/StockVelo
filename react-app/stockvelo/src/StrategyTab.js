@@ -15,7 +15,7 @@ export default function StrategyTab({
   const fetchPremarketBrief = async () => {
     setBriefLoading(true);
     try {
-      const res = await fetch('http://localhost:4000/api/premarket/brief');
+      const res = await fetch('http://localhost:4000/api/premarket/brief?t=' + Date.now(), { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setPremarketBrief(data);
@@ -128,7 +128,7 @@ export default function StrategyTab({
     premarketBrief && h('div', { style: { padding: 12, background: '#faf5ff', borderRadius: 6, border: '1px solid #d8b4fe', marginBottom: 12, fontSize: 12 } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
         h('div', null,
-          h('strong', { style: { color: '#6b21a8', fontSize: 13 } }, 'Pre-Market Catalyst & Overnight News Brief '),
+          h('strong', { style: { color: '#6b21a8', fontSize: 13 } }, 'Pre-Market Catalyst & Overnight News Brief '), premarketBrief.generatedAt && h('span', { style: { color: '#6b7280', fontSize: 11, marginRight: 6 } }, '(' + new Date(premarketBrief.generatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST) '),
           h('span', { style: { padding: '2px 8px', borderRadius: 999, fontWeight: 700, fontSize: 11, background: premarketBrief.macroTone === 'BULLISH' ? '#dcfce7' : premarketBrief.macroTone === 'BEARISH' ? '#fee2e2' : '#fef3c7', color: premarketBrief.macroTone === 'BULLISH' ? '#166534' : premarketBrief.macroTone === 'BEARISH' ? '#991b1b' : '#92400e' } }, 'Macro Tone: ' + premarketBrief.macroTone)
         ),
         premarketBrief.catalysts && premarketBrief.catalysts.length > 0 && h('button', {

@@ -294,7 +294,7 @@ function App() {
     if (!Array.isArray(updated) || updated.length === 0) return;
     fetch(API_BASE + '/api/market-feed/watchlist', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(angelAuthToken ? { 'x-angel-token': angelAuthToken } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(angelAuthToken ? { 'x-angel-token': angelAuthToken } : {}), ...(angelProfile?.clientId || angelClientId ? { 'x-client-id': angelProfile?.clientId || angelClientId } : {}) },
       body: JSON.stringify({ tokens: Array.from(new Set([...updated.map((i) => String(i.token)), ...(openPositions || []).map((p) => String(p.token))])) }),
     })
       .then((r) => r.json())
@@ -497,6 +497,8 @@ const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(a
       const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
 if (!signal) return;
 if (!signal.isExit) {
+        if (ind.ltp < 20) return;
+        if (openPositions.some((p) => String(p.token) === String(token))) return;
         if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) return;
         const deployedCapital = reservedCapital;
         if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) return;
@@ -747,6 +749,35 @@ setOrders(new Array());
   useEffect(() => {
     syncWatchlistWithBackend([{ token: "99926000" }, { token: "99926009" }]);
   }, []);
+    const [angelProfile, setAngelProfile] = useState(null);
+  useEffect(() => {
+    fetch(API_BASE + '/api/user/profile', {
+      headers: {
+        ...(angelAuthToken ? { 'x-angel-token': angelAuthToken } : {}),
+        ...(angelClientId ? { 'x-client-id': angelClientId } : {}),
+      },
+    })
+      .then((r) => r.json())
+      .then((d) => { if (d && d.success && d.profile) setAngelProfile(d.profile); })
+      .catch(() => {});
+  }, [angelAuthToken, angelClientId]);
+  const [liveHoldings, setLiveHoldings] = useState([]);
+  const [holdingsLoading, setHoldingsLoading] = useState(false);
+  const refreshLiveHoldings = useCallback(async () => {
+    setHoldingsLoading(true);
+    try {
+      const res = await fetch(API_BASE + "/api/live/holdings", {
+        headers: angelAuthToken ? { "x-angel-token": angelAuthToken } : {},
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.holdings)) {
+        setLiveHoldings(data.holdings);
+      }
+    } catch {} finally {
+      setHoldingsLoading(false);
+    }
+  }, [angelAuthToken]);
+  useEffect(() => { refreshLiveHoldings(); }, [refreshLiveHoldings]);
 const visibleInstruments = useMemo(() => instruments.slice(0, visibleCount), [instruments, visibleCount]);
 const tabs = [
 { id: 'home', label: 'Home' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'trade', label: 'Trade' },
@@ -783,7 +814,7 @@ h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'cen
 h('button', { onClick: startMarketFeed, disabled: isLive }, 'Start Live Feed'),
 h('button', { onClick: stopMarketFeed, disabled: !isLive }, 'Stop Live Feed'),
         angelAuthToken
-          ? h('button', { onClick: logoutAngelOAuth, style: { background: '#ecfdf5', color: '#065f46', border: '1px solid #6ee7b7', padding: '6px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer' } }, 'Angel Connected ✓ (Logout)')
+          ? h('button', { onClick: logoutAngelOAuth, style: { background: '#ecfdf5', color: '#065f46', border: '1px solid #6ee7b7', padding: '6px 10px', borderRadius: 4, fontWeight: 600, cursor: 'pointer' } }, (angelProfile?.name ? angelProfile.name + ' (' + angelProfile.clientId + ') ✓ (Logout)' : 'Angel Connected ✓ (Logout)'))
           : h('button', { onClick: () => setShowAngelLoginModal(true), style: { background: '#ea580c', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 4, fontWeight: 700, cursor: 'pointer' } }, 'Login with Angel One'),
 h('div', { style: { marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } },
 h('strong', null, 'Product:'),
@@ -838,7 +869,7 @@ h('span', { style: { color: pos.unrealizedPnL >= 0 ? '#0f766e' : '#c62828', font
 ),
 tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps, marketSector, setMarketSector, loadSectorPresets }),
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
-tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets }),
+tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets, liveHoldings, holdingsLoading, refreshLiveHoldings, liveTicks }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
 tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, premarketBrief, setPremarketBrief: (val) => { setPremarketBrief(val); try { sessionStorage.setItem('sv_premarket_brief', JSON.stringify(val)); } catch {} }, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()), onLoadCatalystStocks: (cats) => { const valid = (cats || []).filter((c) => c && c.token); if (!valid.length) return; setInstruments((prev) => { const seen = new Set(prev.map((p) => String(p.token))); const add = valid.filter((c) => !seen.has(String(c.token))).map((c) => ({ ...c, fallbackPrice: c.quote?.ltp || 0 })); return [...add, ...prev]; }); setAlgoConfig((prev) => ({ ...prev, selectedTokens: Array.from(new Set([...valid.map((c) => String(c.token)), ...(prev.selectedTokens || [])])).slice(0, 20) })); syncWatchlistWithBackend(valid); appendAlgoLog('Loaded ' + valid.length + ' Pre-Market Catalyst stocks into Auto Strategy watchlist!', 'INFO'); } }),
 tab === 'ai' && h(AiChatTab, { apiBase: API_BASE, tradingMode, angelClientId }),

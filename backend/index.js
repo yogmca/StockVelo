@@ -61,6 +61,97 @@ const orderSchema = new mongoose.Schema({
 const Order = mongoose.model('Order', orderSchema);
 let memoryOrders = [];
 
+const angelProfileSchema = new mongoose.Schema({
+  clientId: { type: String, unique: true, required: true },
+  name: { type: String, default: 'Angel One Trader' },
+  email: { type: String, default: '' },
+  mobileno: { type: String, default: '' },
+  broker: { type: String, default: 'ANGELONE' },
+  exchanges: { type: [String], default: ['NSE', 'MCX'] },
+  products: { type: [String], default: ['DELIVERY', 'INTRADAY'] },
+  lastLoginAt: { type: Date, default: Date.now },
+});
+const AngelProfile = mongoose.model('AngelProfile', angelProfileSchema);
+let memoryProfiles = new Map();
+
+const userPositionSchema = new mongoose.Schema({
+  clientId: { type: String, default: 'default_user', index: true },
+  mode: { type: String, enum: ['PAPER', 'LIVE'], required: true },
+  exchange: { type: String, default: 'NSE' },
+  symbol: { type: String, required: true },
+  tradingSymbol: { type: String, required: true },
+  token: { type: String, required: true },
+  productType: { type: String, enum: ['INTRADAY', 'DELIVERY'], required: true },
+  direction: { type: String, enum: ['LONG', 'SHORT', 'FLAT'], default: 'LONG' },
+  netQty: { type: Number, default: 0 },
+  avgPrice: { type: Number, default: 0 },
+  exitPrice: { type: Number, default: 0 },
+  realizedPnL: { type: Number, default: 0 },
+  status: { type: String, enum: ['OPEN', 'SQUARED_OFF'], default: 'OPEN' },
+  openedAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+  closedAt: { type: Date },
+});
+const UserPosition = mongoose.model('UserPosition', userPositionSchema);
+let memoryUserPositions = [];
+
+async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradingSymbol, token, side, productType, quantity, executionPrice }) {
+  const uid = String(clientId || process.env.ANGEL_CLIENT_ID || 'default_user');
+  const pType = String(productType || 'INTRADAY').toUpperCase() === 'DELIVERY' ? 'DELIVERY' : 'INTRADAY';
+  const qty = Number(quantity || 0);
+  const px = Number(executionPrice || 0);
+  const delta = side === 'BUY' ? qty : -qty;
+
+  let pos = dbConnected
+    ? await UserPosition.findOne({ clientId: uid, mode, token: String(token), productType: pType, status: 'OPEN' })
+    : memoryUserPositions.find((p) => p.clientId === uid && p.mode === mode && p.token === String(token) && p.productType === pType && p.status === 'OPEN') || null;
+
+  if (!pos) {
+    const newDoc = {
+      clientId: uid, mode, exchange: exchange || 'NSE', symbol, tradingSymbol: tradingSymbol || symbol,
+      token: String(token), productType: pType, direction: delta > 0 ? 'LONG' : 'SHORT',
+      netQty: delta, avgPrice: px, exitPrice: 0, realizedPnL: 0,
+      status: delta === 0 ? 'SQUARED_OFF' : 'OPEN', openedAt: new Date(), updatedAt: new Date(),
+    };
+    if (dbConnected) return await UserPosition.create(newDoc);
+    const mem = { _id: String(Date.now()), ...newDoc };
+    memoryUserPositions.unshift(mem);
+    return mem;
+  }
+
+  const prevQty = Number(pos.netQty || 0);
+  const prevAvg = Number(pos.avgPrice || px);
+  const nextQty = prevQty + delta;
+  let realized = Number(pos.realizedPnL || 0);
+  let nextAvg = prevAvg;
+
+  if ((prevQty > 0 && delta > 0) || (prevQty < 0 && delta < 0)) {
+    nextAvg = ((Math.abs(prevQty) * prevAvg) + (Math.abs(delta) * px)) / Math.abs(nextQty);
+  } else {
+    const closedQty = Math.min(Math.abs(prevQty), Math.abs(delta));
+    realized += prevQty > 0 ? (px - prevAvg) * closedQty : (prevAvg - px) * closedQty;
+    if (nextQty !== 0 && Math.sign(nextQty) !== Math.sign(prevQty)) nextAvg = px;
+  }
+
+  pos.netQty = nextQty;
+  pos.avgPrice = Number(nextAvg.toFixed(2));
+  pos.realizedPnL = Number(realized.toFixed(2));
+  pos.updatedAt = new Date();
+
+  if (nextQty === 0) {
+    pos.direction = 'FLAT';
+    pos.exitPrice = px;
+    pos.status = 'SQUARED_OFF';
+    pos.closedAt = new Date();
+  } else {
+    pos.direction = nextQty > 0 ? 'LONG' : 'SHORT';
+    pos.status = 'OPEN';
+  }
+
+  if (dbConnected && typeof pos.save === 'function') await pos.save();
+  return pos;
+}
+
 // Health check
 app.get('/', (req, res) => {
   res.json({ message: 'StockVelo Trading System API is running', status: 'ok', dbConnected });
@@ -117,14 +208,19 @@ app.post('/api/orders', async (req, res) => {
       timestamp: new Date(),
     };
 
+    const clientId = req.headers['x-client-id'] || req.body?.clientId || process.env.ANGEL_CLIENT_ID || 'default_user';
+    const savedPos = await syncUserPositionOnOrder({
+      clientId, mode, exchange, symbol, tradingSymbol, token, side, productType, quantity, executionPrice: orderDoc.executionPrice
+    });
+
     if (dbConnected) {
       const saved = await Order.create(orderDoc);
-      return res.status(201).json({ success: true, order: saved });
+      return res.status(201).json({ success: true, order: saved, position: savedPos });
     }
 
     const memOrder = { _id: String(Date.now()), ...orderDoc };
     memoryOrders.unshift(memOrder);
-    res.status(201).json({ success: true, order: memOrder });
+    res.status(201).json({ success: true, order: memOrder, position: savedPos });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -134,8 +230,10 @@ app.delete('/api/orders/paper', async (req, res) => {
   try {
     if (dbConnected) {
       await Order.deleteMany({ mode: 'PAPER' });
+      await UserPosition.deleteMany({ mode: 'PAPER' });
     }
     memoryOrders = memoryOrders.filter((o) => o.mode !== 'PAPER');
+    memoryUserPositions = memoryUserPositions.filter((p) => p.mode !== 'PAPER');
     res.json({ success: true, message: 'Paper orders cleared' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -640,7 +738,8 @@ app.get("/api/premarket/brief", async (req, res) => {
     const items = [];
     for (const url of rssUrls) {
       try {
-        const resp = await fetch(url, { headers: { "User-Agent": "StockVelo/1.0" } });
+        const sep = url.includes("?") ? "&" : "?";
+        const resp = await fetch(url + sep + "_ts=" + Date.now(), { headers: { "User-Agent": "StockVelo/1.0", "Cache-Control": "no-cache" } });
         const xml = await resp.text();
         const matches = xml.matchAll(/<item>([\s\S]*?)<\/item>/gi);
         for (const m of matches) {
@@ -648,7 +747,7 @@ app.get("/api/premarket/brief", async (req, res) => {
           const title = (block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1] || "").replace(/<[^>]+>/g, "").replace(/\]\]>/g, "").trim();
           const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "").trim();
           const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || "").trim();
-          if (title) items.push({ title, link, pubDate });
+          if (title && !/stock price history|share price highlights/i.test(title)) items.push({ title, link, pubDate });
         }
       } catch (feedErr) {
         console.warn("Pre-market RSS warning:", feedErr.message);

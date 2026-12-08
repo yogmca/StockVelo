@@ -191,13 +191,37 @@ export function PositionsTab({
         }, "Square Off All")
       )
     ),
-    h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 } },
-      card("Holdings (Delivery)", "₹" + totalHoldingsCurrent.toFixed(2), "#1d4ed8"),
-      card("Intraday Margin", "₹" + (totalIntradayExposure || 0).toFixed(2), "#7c3aed"),
-      card("Unrealized P&L", "₹" + totalUnrealizedPnL.toFixed(2), totalUnrealizedPnL >= 0 ? "#0f766e" : "#c62828"),
-      card("Realized P&L", "₹" + totalRealizedPnL.toFixed(2), totalRealizedPnL >= 0 ? "#0f766e" : "#c62828"),
-      card("Net P&L", "₹" + totalPnL.toFixed(2), totalPnL >= 0 ? "#0f766e" : "#c62828")
-    ),
+    (() => {
+      const delivList = positions.filter((p) => p.productType === "DELIVERY");
+      const intraList = positions.filter((p) => p.productType === "INTRADAY");
+      const delivReal = delivList.reduce((s, p) => s + (p.realizedPnL || 0), 0);
+      const delivUnreal = delivList.reduce((s, p) => s + (p.unrealizedPnL || 0), 0);
+      const delivNet = delivReal + delivUnreal;
+      const intraReal = intraList.reduce((s, p) => s + (p.realizedPnL || 0), 0);
+      const intraUnreal = intraList.reduce((s, p) => s + (p.unrealizedPnL || 0), 0);
+      const intraNet = intraReal + intraUnreal;
+      const fmt = (v) => (v >= 0 ? "+₹" : "-₹") + Math.abs(v).toFixed(2);
+      const col = (v) => (v >= 0 ? "#0f766e" : "#c62828");
+      return h("div", { style: { display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 } },
+        h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 } },
+          card("Holdings (Delivery)", "₹" + totalHoldingsCurrent.toFixed(2), "#1d4ed8"),
+          card("Delivery Realized P&L", fmt(delivReal), col(delivReal)),
+          card("Delivery Unrealized P&L", fmt(delivUnreal), col(delivUnreal)),
+          card("Delivery Net P&L", fmt(delivNet), col(delivNet))
+        ),
+        h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 } },
+          card("Intraday Margin", "₹" + (totalIntradayExposure || 0).toFixed(2), "#7c3aed"),
+          card("Intraday Realized P&L", fmt(intraReal), col(intraReal)),
+          card("Intraday Unrealized P&L", fmt(intraUnreal), col(intraUnreal)),
+          card("Intraday Net P&L", fmt(intraNet), col(intraNet))
+        ),
+        h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 } },
+          card("Total Unrealized P&L", fmt(totalUnrealizedPnL), col(totalUnrealizedPnL)),
+          card("Total Realized P&L", fmt(totalRealizedPnL), col(totalRealizedPnL)),
+          card("Total Combined Net P&L", fmt(totalPnL), col(totalPnL))
+        )
+      );
+    })(),
     filteredPositions.length === 0
       ? h("p", { style: { color: "#666" } }, "No " + (filterProduct === "ALL" ? "" : filterProduct + " ") + "positions found.")
       : filteredPositions.map((pos) => {
