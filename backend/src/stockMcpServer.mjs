@@ -3,6 +3,50 @@ import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { z } from 'zod';
 import axios from 'axios';
 
+/* ===== Configurable Institutional Money Signals (no hardcoded values) ===== */
+/* Priority: defaults < INST_CONFIG_ENV env var (JSON) < per-request params from UI */
+const DEFAULT_INST_CONFIG = {
+  rupeeTurnover: { lowCr: 1, healthyCr: 5, highCr: 50 },
+  rupeeTurnoverScore: { low: -15, healthy: 5, high: 10 },
+  delivery: { highPct: 45, lowPct: 25 },
+  deliveryScore: { buyHigh: 10, buyLow: -10, sellLow: 5, sellHigh: -5 },
+  fii: { highPct: 15, lowPct: 5 },
+  fiiScore: { buyHigh: 8, buyLow: -5 },
+  dii: { highPct: 15 },
+  diiScore: { buyHigh: 5 },
+  promoter: { highPct: 50, lowPct: 20 },
+  promoterScore: { high: 3, low: -5 },
+  regime: { instHighTotal: 25, instLowTotal: 10, deliveryHighPct: 45 },
+  regimeScore: {
+    trendHighInst: 10, orbHighInst: 5, meanRevHighInst: -10, vwapHighInst: -5,
+    meanRevLowInst: 10, trendLowInst: -10, orbLowInst: -10,
+    deliveryHighTrend: 5, deliveryHighVwap: 5,
+  },
+};
+
+function loadInstConfig(envOverrides = {}, reqOverrides = {}) {
+  const merge = (base, override) => {
+    const out = { ...base };
+    for (const [k, v] of Object.entries(override || {})) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        out[k] = merge(out[k] || {}, v);
+      } else if (v != null) {
+        out[k] = v;
+      }
+    }
+    return out;
+  };
+  let cfg = merge(DEFAULT_INST_CONFIG, envOverrides);
+  cfg = merge(cfg, reqOverrides);
+  return cfg;
+}
+
+function loadInstConfigFromEnv() {
+  const raw = process.env.INST_CONFIG_ENV;
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch { return {}; }
+}
+
 function calcEma(values, period) {
   if (!values.length) return 0;
   const k = 2 / (period + 1);
@@ -177,7 +221,8 @@ export function attachMcpAndAiBot(app, deps) {
       };
     },
 
-    async evaluate_strategy_entry({ symbol, regime, side, ltp, atrPct, vwapSpreadPct, rsi14, adx14, buySellImbalance, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr }) {
+    async evaluate_strategy_entry({ symbol, regime, side, ltp, atrPct, vwapSpreadPct, rsi14, adx14, buySellImbalance, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig }) {
+      const cfg = loadInstConfig(loadInstConfigFromEnv(), instConfig || {});
       const info = await tools.get_live_quote({ symbol });
       if (!info.found) return info;
       const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
@@ -216,36 +261,64 @@ export function attachMcpAndAiBot(app, deps) {
 
       // --- Rupee Turnover (liquidity) ---
       if (instData && instData.rupeeTurnoverCr != null) {
-        if (instData.rupeeTurnoverCr < 1) { score -= 15; reasons.push('Low rupee turnover (<₹1 Cr) - liquidity risk'); }
-        else if (instData.rupeeTurnoverCr >= 50) { score += 10; reasons.push('High institutional turnover (>=₹50 Cr)'); }
-        else if (instData.rupeeTurnoverCr >= 5) { score += 5; reasons.push('Healthy rupee turnover (>=₹5 Cr)'); }
+        if (instData.rupeeTurnoverCr < cfg.rupeeTurnover.lowCr) {
+          score += cfg.rupeeTurnoverScore.low;
+          reasons.push('Low rupee turnover (<₹' + cfg.rupeeTurnover.lowCr + ' Cr) - liquidity risk');
+        } else if (instData.rupeeTurnoverCr >= cfg.rupeeTurnover.highCr) {
+          score += cfg.rupeeTurnoverScore.high;
+          reasons.push('High institutional turnover (>=₹' + cfg.rupeeTurnover.highCr + ' Cr)');
+        } else if (instData.rupeeTurnoverCr >= cfg.rupeeTurnover.healthyCr) {
+          score += cfg.rupeeTurnoverScore.healthy;
+          reasons.push('Healthy rupee turnover (>=₹' + cfg.rupeeTurnover.healthyCr + ' Cr)');
+        }
       }
 
       // --- Delivery Percentage ---
       if (instData && instData.deliveryPct != null) {
         const dp = instData.deliveryPct;
         if (side === 'BUY') {
-          if (dp >= 45) { score += 10; reasons.push('High delivery (>45%) - real money accumulating'); }
-          else if (dp < 25) { score -= 10; reasons.push('Low delivery (<25%) - mostly intraday speculation'); }
+          if (dp >= cfg.delivery.highPct) {
+            score += cfg.deliveryScore.buyHigh;
+            reasons.push('High delivery (>' + cfg.delivery.highPct + '%) - real money accumulating');
+          } else if (dp < cfg.delivery.lowPct) {
+            score += cfg.deliveryScore.buyLow;
+            reasons.push('Low delivery (<' + cfg.delivery.lowPct + '%) - mostly intraday speculation');
+          }
         } else {
-          if (dp < 25) { score += 5; reasons.push('Low delivery - intraday squeeze potential for short'); }
-          else if (dp >= 45) { score -= 5; reasons.push('High delivery - strong holders may resist downside'); }
+          if (dp < cfg.delivery.lowPct) {
+            score += cfg.deliveryScore.sellLow;
+            reasons.push('Low delivery - intraday squeeze potential for short');
+          } else if (dp >= cfg.delivery.highPct) {
+            score += cfg.deliveryScore.sellHigh;
+            reasons.push('High delivery - strong holders may resist downside');
+          }
         }
       }
 
       // --- FII / DII Holding ---
       if (instData && instData.fiiHoldingPct != null) {
-        if (side === 'BUY' && instData.fiiHoldingPct > 15) { score += 8; reasons.push('FII holding >15% - smart money accumulation'); }
-        else if (side === 'BUY' && instData.fiiHoldingPct < 5) { score -= 5; reasons.push('FII holding <5% - limited institutional interest'); }
+        if (side === 'BUY' && instData.fiiHoldingPct > cfg.fii.highPct) {
+          score += cfg.fiiScore.buyHigh;
+          reasons.push('FII holding >' + cfg.fii.highPct + '% - smart money accumulation');
+        } else if (side === 'BUY' && instData.fiiHoldingPct < cfg.fii.lowPct) {
+          score += cfg.fiiScore.buyLow;
+          reasons.push('FII holding <' + cfg.fii.lowPct + '% - limited institutional interest');
+        }
       }
-      if (instData && instData.diiHoldingPct != null && side === 'BUY' && instData.diiHoldingPct > 15) {
-        score += 5; reasons.push('DII holding >15% - domestic institutional support');
+      if (instData && instData.diiHoldingPct != null && side === 'BUY' && instData.diiHoldingPct > cfg.dii.highPct) {
+        score += cfg.diiScore.buyHigh;
+        reasons.push('DII holding >' + cfg.dii.highPct + '% - domestic institutional support');
       }
 
       // --- Promoter Holding ---
       if (instData && instData.promoterHoldingPct != null) {
-        if (instData.promoterHoldingPct > 50) { score += 3; reasons.push('Promoter holding >50% - committed promoters'); }
-        else if (instData.promoterHoldingPct < 20) { score -= 5; reasons.push('Promoter holding <20% - low promoter confidence'); }
+        if (instData.promoterHoldingPct > cfg.promoter.highPct) {
+          score += cfg.promoterScore.high;
+          reasons.push('Promoter holding >' + cfg.promoter.highPct + '% - committed promoters');
+        } else if (instData.promoterHoldingPct < cfg.promoter.lowPct) {
+          score += cfg.promoterScore.low;
+          reasons.push('Promoter holding <' + cfg.promoter.lowPct + '% - low promoter confidence');
+        }
       }
 
       if (regime === 'MEAN_REVERSION') {
@@ -330,7 +403,8 @@ export function attachMcpAndAiBot(app, deps) {
       };
     },
 
-    async recommend_regime({ marketRegime, adx14, niftyPct, currentRegime, regimeStats, fiiHoldingPct, diiHoldingPct, deliveryPct }) {
+    async recommend_regime({ marketRegime, adx14, niftyPct, currentRegime, regimeStats, fiiHoldingPct, diiHoldingPct, deliveryPct, instConfig }) {
+      const cfg = loadInstConfig(loadInstConfigFromEnv(), instConfig || {});
       let scores = {};
       if (marketRegime === 'BULLISH') {
         scores.TREND_FOLLOWER = 75;
@@ -377,19 +451,19 @@ export function attachMcpAndAiBot(app, deps) {
 
       // --- Institutional participation regime adjustments ---
       const instTotal = ((fiiHoldingPct || 0) + (diiHoldingPct || 0));
-      if (instTotal >= 25) {
-        scores.TREND_FOLLOWER = (scores.TREND_FOLLOWER || 50) + 10;
-        scores.ORB = (scores.ORB || 50) + 5;
-        scores.MEAN_REVERSION = (scores.MEAN_REVERSION || 50) - 10;
-        scores.VWAP_PULLBACK = (scores.VWAP_PULLBACK || 50) - 5;
-      } else if (instTotal < 10) {
-        scores.MEAN_REVERSION = (scores.MEAN_REVERSION || 50) + 10;
-        scores.TREND_FOLLOWER = (scores.TREND_FOLLOWER || 50) - 10;
-        scores.ORB = (scores.ORB || 50) - 10;
+      if (instTotal >= cfg.regime.instHighTotal) {
+        scores.TREND_FOLLOWER = (scores.TREND_FOLLOWER || 50) + cfg.regimeScore.trendHighInst;
+        scores.ORB = (scores.ORB || 50) + cfg.regimeScore.orbHighInst;
+        scores.MEAN_REVERSION = (scores.MEAN_REVERSION || 50) + cfg.regimeScore.meanRevHighInst;
+        scores.VWAP_PULLBACK = (scores.VWAP_PULLBACK || 50) + cfg.regimeScore.vwapHighInst;
+      } else if (instTotal < cfg.regime.instLowTotal) {
+        scores.MEAN_REVERSION = (scores.MEAN_REVERSION || 50) + cfg.regimeScore.meanRevLowInst;
+        scores.TREND_FOLLOWER = (scores.TREND_FOLLOWER || 50) + cfg.regimeScore.trendLowInst;
+        scores.ORB = (scores.ORB || 50) + cfg.regimeScore.orbLowInst;
       }
-      if (deliveryPct != null && deliveryPct >= 45) {
-        scores.TREND_FOLLOWER = (scores.TREND_FOLLOWER || 50) + 5;
-        scores.VWAP_PULLBACK = (scores.VWAP_PULLBACK || 50) + 5;
+      if (deliveryPct != null && deliveryPct >= cfg.regime.deliveryHighPct) {
+        scores.TREND_FOLLOWER = (scores.TREND_FOLLOWER || 50) + cfg.regimeScore.deliveryHighTrend;
+        scores.VWAP_PULLBACK = (scores.VWAP_PULLBACK || 50) + cfg.regimeScore.deliveryHighVwap;
       }
 
       Object.keys(scores).forEach((k) => { scores[k] = Math.min(100, Math.max(0, scores[k] || 0)); });
@@ -625,9 +699,10 @@ export function attachMcpAndAiBot(app, deps) {
       ltp: z.number().describe('Last traded price'),
       marketRegime: z.string().describe('BULLISH, BEARISH, or SIDEWAYS'),
       currentPositions: z.string().optional().describe('JSON string of current open positions'),
+      instConfig: z.object({}).optional().describe('Optional institutional signal config overrides (thresholds & score weights)'),
     },
-    async ({ symbol, regime, side, ltp, marketRegime, currentPositions }) => ({
-      content: [{ type: 'text', text: JSON.stringify(await tools.evaluate_strategy_entry({ symbol, regime, side, ltp, marketRegime, currentPositions }), null, 2) }],
+    async ({ symbol, regime, side, ltp, marketRegime, currentPositions, instConfig }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.evaluate_strategy_entry({ symbol, regime, side, ltp, marketRegime, currentPositions, instConfig }), null, 2) }],
     })
   );
 
@@ -653,9 +728,10 @@ export function attachMcpAndAiBot(app, deps) {
       adx14: z.number().describe('ADX14 value'),
       niftyPct: z.number().describe('NIFTY 50 percent change'),
       currentRegime: z.string().optional().describe('Current strategy regime'),
+      instConfig: z.object({}).optional().describe('Optional institutional signal config overrides (thresholds & score weights)'),
     },
-    async ({ marketRegime, adx14, niftyPct, currentRegime }) => ({
-      content: [{ type: 'text', text: JSON.stringify(await tools.recommend_regime({ marketRegime, adx14, niftyPct, currentRegime }), null, 2) }],
+    async ({ marketRegime, adx14, niftyPct, currentRegime, instConfig }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.recommend_regime({ marketRegime, adx14, niftyPct, currentRegime, instConfig }), null, 2) }],
     })
   );
 
@@ -997,7 +1073,7 @@ res.status(500).json({ success: false, message: err.message });
   // ===== NEW: AI Strategy Signal API Routes =====
   app.post('/api/ai/strategy-signal', async (req, res) => {
     try {
-      const { symbol, regime, side, ltp, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr } = req.body || {};
+      const { symbol, regime, side, ltp, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig } = req.body || {};
       if (!symbol || !regime || !side || ltp == null) {
         return res.status(400).json({ success: false, message: 'symbol, regime, side, ltp required' });
       }
@@ -1005,7 +1081,7 @@ res.status(500).json({ success: false, message: err.message });
         symbol, regime, side, ltp: Number(ltp),
         marketRegime: marketRegime || 'SIDEWAYS',
         currentPositions: currentPositions || [],
-        deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr,
+        deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig,
       });
       res.json({ success: true, signal: result });
     } catch (err) {
@@ -1015,13 +1091,13 @@ res.status(500).json({ success: false, message: err.message });
 
   app.post('/api/ai/regime-recommendation', async (req, res) => {
     try {
-      const { marketRegime, adx14, niftyPct, currentRegime, regimeStats, fiiHoldingPct, diiHoldingPct, deliveryPct } = req.body || {};
+      const { marketRegime, adx14, niftyPct, currentRegime, regimeStats, fiiHoldingPct, diiHoldingPct, deliveryPct, instConfig } = req.body || {};
       if (!marketRegime || adx14 == null || niftyPct == null) {
         return res.status(400).json({ success: false, message: 'marketRegime, adx14, niftyPct required' });
       }
       const result = await tools.recommend_regime({
         marketRegime, adx14: Number(adx14), niftyPct: Number(niftyPct),
-        currentRegime, regimeStats, fiiHoldingPct, diiHoldingPct, deliveryPct,
+        currentRegime, regimeStats, fiiHoldingPct, diiHoldingPct, deliveryPct, instConfig,
       });
       res.json({ success: true, recommendation: result });
     } catch (err) {
