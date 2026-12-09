@@ -165,6 +165,208 @@ export function attachMcpAndAiBot(app, deps) {
         aiBrainWeights: brain?.regimeStats || null,
       };
     },
+
+    async evaluate_strategy_entry({ symbol, regime, side, ltp, atrPct, vwapSpreadPct, rsi14, adx14, buySellImbalance, marketRegime, currentPositions }) {
+      const info = await tools.get_live_quote({ symbol });
+      if (!info.found) return info;
+      const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
+      const closes = candles.map((c) => c.close);
+      const ema20 = calcEma(closes, 20);
+      const ema50 = calcEma(closes, 50);
+      const rsi = calcRsi(closes, 14);
+      const adx = calcADX(closes, 14);
+      const ltpVal = ltp || info.quote?.ltp || closes[closes.length - 1] || 0;
+      const vwap = info.quote?.vwap || ltpVal;
+      const volRatio = info.quote?.volRatio ?? 1.0;
+      let score = 50;
+      const reasons = [];
+      let action = 'NO_TRADE';
+      if (regime === 'MEAN_REVERSION') {
+        if (rsi <= 30 && side === 'BUY') { score += 20; reasons.push('Oversold RSI for mean reversion buy'); }
+        else if (rsi >= 70 && side === 'SELL') { score += 20; reasons.push('Overbought RSI for mean reversion short'); }
+        else if (side === 'BUY' && rsi > 50) { score -= 15; reasons.push('RSI not oversold enough for mean reversion buy'); }
+        else if (side === 'SELL' && rsi < 50) { score -= 15; reasons.push('RSI not overbought enough for mean reversion short'); }
+      } else {
+        if (side === 'BUY' && ltpVal > vwap && ltpVal > ema20) { score += 20; reasons.push('Price above VWAP and EMA20 for trend buy'); }
+        else if (side === 'SELL' && ltpVal < vwap && ltpVal < ema20) { score += 20; reasons.push('Price below VWAP and EMA20 for trend short'); }
+        else if (side === 'BUY' && ltpVal < vwap) { score -= 15; reasons.push('Price below VWAP - not good for trend buy'); }
+        else if (side === 'SELL' && ltpVal > vwap) { score -= 15; reasons.push('Price above VWAP - not good for trend short'); }
+      }
+      if (adx >= 25) { score += 10; reasons.push('Strong trend ADX ' + adx.toFixed(0)); }
+      else if (adx < 15) { score -= 10; reasons.push('Weak ADX - choppy market'); }
+      if (volRatio >= 1.5) { score += 10; reasons.push('Volume spike detected'); }
+      if (marketRegime === 'BULLISH' && side === 'BUY') { score += 10; reasons.push('Market regime bullish - aligns with buy'); }
+      else if (marketRegime === 'BEARISH' && side === 'SELL') { score += 10; reasons.push('Market regime bearish - aligns with short'); }
+      else if ((marketRegime === 'BULLISH' && side === 'SELL') || (marketRegime === 'BEARISH' && side === 'BUY')) { score -= 15; reasons.push('Fighting market regime trend'); }
+      if (rsi >= 85 || rsi <= 15) { score -= 15; reasons.push('RSI at extreme - reversal risk'); }
+      score = Math.min(100, Math.max(0, score));
+      const confidence = score >= 70 ? 'HIGH' : score >= 55 ? 'MEDIUM' : 'LOW';
+      action = score >= 60 ? side : 'NO_TRADE';
+      return {
+        symbol,
+        exchange: info.exchange,
+        ltp: ltpVal,
+        vwap: Number(vwap.toFixed(2)),
+        ema20: Number(ema20.toFixed(2)),
+        ema50: Number(ema50.toFixed(2)),
+        rsi14: Number(rsi.toFixed(1)),
+        adx14: Number(adx.toFixed(1)),
+        technicalBias: ltpVal > ema20 && ema20 > ema50 ? 'BULLISH' : ltpVal < ema20 && ema20 < ema50 ? 'BEARISH' : 'SIDEWAYS',
+        action,
+        confidence,
+        score,
+        reasons: reasons.length > 0 ? reasons : ['Neutral setup'],
+        note: 'AI strategy evaluation - not SEBI-registered advice',
+      };
+    },
+
+    async assess_portfolio_risk({ clientId = 'default', mode = 'PAPER', openPositions, dailyPnL, totalCapital }) {
+      const orders = await getOrdersForClient(clientId, mode);
+      const brain = await getAiBrainForClient(clientId);
+      let score = 50;
+      const reasons = [];
+      let riskLevel = 'MEDIUM';
+      let allowNewEntries = true;
+      const openCount = openPositions ? openPositions.length : 0;
+      const dailyLoss = Math.abs(Math.min(dailyPnL || 0, 0));
+      const totalCapitalVal = totalCapital || 100000;
+      if (dailyLoss >= totalCapitalVal * 0.02) { score -= 25; reasons.push('Daily loss >2% of capital'); allowNewEntries = false; }
+      else if (dailyLoss >= totalCapitalVal * 0.01) { score -= 10; reasons.push('Daily loss >1% of capital'); }
+      if (openCount >= 8) { score -= 20; reasons.push('Too many open positions (' + openCount + ')'); allowNewEntries = false; }
+      else if (openCount >= 5) { score -= 10; reasons.push('Moderate position count (' + openCount + ')'); }
+      if (brain && brain.lossStreak >= 5) { score -= 25; reasons.push('Extended loss streak - hard pause'); allowNewEntries = false; }
+      else if (brain && brain.lossStreak >= 3) { score -= 15; reasons.push('Loss streak - reduce size'); }
+      if (brain && brain.regimeMarketStats) {
+        const regime = 'SIDEWAYS';
+        const mStat = brain.regimeMarketStats[regime];
+        if (mStat && mStat.trades >= 5 && mStat.wins / mStat.trades < 0.4) {
+          score -= 15; reasons.push('Current regime win rate <40%');
+        }
+      }
+      score = Math.min(100, Math.max(0, score));
+      if (score >= 70) riskLevel = 'LOW';
+      else if (score >= 50) riskLevel = 'MEDIUM';
+      else riskLevel = 'HIGH';
+      if (riskLevel === 'HIGH' || dailyLoss >= totalCapitalVal * 0.02) allowNewEntries = false;
+      return {
+        clientId,
+        mode,
+        riskLevel,
+        score,
+        allowNewEntries,
+        openPositions: openCount,
+        dailyPnL: dailyPnL || 0,
+        totalCapital: totalCapitalVal,
+        reasons: reasons.length > 0 ? reasons : ['Risk parameters within limits'],
+        note: 'Portfolio risk assessment - not SEBI-registered advice',
+      };
+    },
+
+    async recommend_regime({ marketRegime, adx14, niftyPct, currentRegime, regimeStats }) {
+      let scores = {};
+      if (marketRegime === 'BULLISH') {
+        scores.TREND_FOLLOWER = 75;
+        scores.VWAP_PULLBACK = 65;
+        scores.ORB = 70;
+        scores.MEAN_REVERSION = 30;
+        scores.AGGRESSIVE_MOMENTUM_GAMBLE = 60;
+      } else if (marketRegime === 'BEARISH') {
+        scores.TREND_FOLLOWER = 70;
+        scores.VWAP_PULLBACK = 40;
+        scores.ORB = 60;
+        scores.MEAN_REVERSION = 35;
+        scores.AGGRESSIVE_MOMENTUM_GAMBLE = 50;
+      } else {
+        scores.TREND_FOLLOWER = 35;
+        scores.VWAP_PULLBACK = 45;
+        scores.ORB = 30;
+        scores.MEAN_REVERSION = 75;
+        scores.AGGRESSIVE_MOMENTUM_GAMBLE = 40;
+      }
+      if (adx14 >= 25) {
+        scores.TREND_FOLLOWER += 15;
+        scores.VWAP_PULLBACK += 10;
+        scores.MEAN_REVERSION -= 20;
+      } else if (adx14 < 15) {
+        scores.MEAN_REVERSION += 20;
+        scores.TREND_FOLLOWER -= 20;
+        scores.VWAP_PULLBACK -= 15;
+      }
+      if (Math.abs(niftyPct) >= 0.5) {
+        scores.TREND_FOLLOWER += 10;
+        scores.AGGRESSIVE_MOMENTUM_GAMBLE += 10;
+      }
+      if (regimeStats) {
+        Object.keys(regimeStats).forEach((name) => {
+          const s = regimeStats[name];
+          if (s && s.trades >= 3) {
+            const winRate = s.wins / s.trades;
+            if (winRate > 0.6) scores[name] = (scores[name] || 50) + 10;
+            else if (winRate < 0.4) scores[name] = (scores[name] || 50) - 15;
+          }
+        });
+      }
+      Object.keys(scores).forEach((k) => { scores[k] = Math.min(100, Math.max(0, scores[k] || 0)); });
+      const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      const best = sorted[0];
+      return {
+        recommendedRegime: best ? best[0] : currentRegime || 'MEAN_REVERSION',
+        confidence: best ? Math.min(95, best[1]) : 50,
+        allScores: scores,
+        reasoning: 'Regime recommendation based on market regime (' + marketRegime + '), ADX (' + adx14 + '), NIFTY move (' + niftyPct + '%), and historical performance',
+        note: 'AI regime recommendation - not SEBI-registered advice',
+      };
+    },
+
+    async recommend_position_size({ symbol, ltp, atrPct, totalCapital, maxCapitalPerTrade, openPositions, riskPerTradePct = 1.0 }) {
+      const info = await tools.get_live_quote({ symbol });
+      if (!info.found) return info;
+      const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
+      const closes = candles.map((c) => c.close);
+      const atr14 = calcATR(closes, 14);
+      const ltpVal = ltp || info.quote?.ltp || closes[closes.length - 1] || 0;
+      const actualAtrPct = atrPct || (atr14 > 0 && ltpVal > 0 ? (atr14 / ltpVal) * 100 : 1.5);
+      const riskAmount = totalCapital * (riskPerTradePct / 100);
+      const stopDistance = ltpVal * (actualAtrPct / 100) * 1.5;
+      const qtyByRisk = Math.floor(riskAmount / stopDistance);
+      const qtyByCapital = Math.floor(maxCapitalPerTrade / ltpVal);
+      const finalQty = Math.min(qtyByRisk, qtyByCapital);
+      const finalCapital = finalQty * ltpVal;
+      const openExposure = openPositions ? openPositions.reduce((s, p) => s + (p.investedValue || 0), 0) : 0;
+      const remainingCapital = totalCapital - openExposure;
+      const affordableQty = Math.floor(remainingCapital / ltpVal);
+      const safeQty = Math.min(finalQty, affordableQty);
+      return {
+        symbol,
+        ltp: ltpVal,
+        atrPct: Number(actualAtrPct.toFixed(2)),
+        stopDistance: Number(stopDistance.toFixed(2)),
+        riskAmount: Number(riskAmount.toFixed(2)),
+        recommendedQty: Math.max(1, safeQty),
+        recommendedCapital: Number((Math.max(1, safeQty) * ltpVal).toFixed(2)),
+        riskPerTradePct,
+        openExposure: Number(openExposure.toFixed(2)),
+        remainingCapital: Number(remainingCapital.toFixed(2)),
+        note: 'Position sizing based on ATR risk model - not SEBI-registered advice',
+      };
+    },
+
+    async calcADX(values, period = 14) {
+      if (values.length < 4) return 22;
+      const slice = values.slice(-(period + 1));
+      let plusDM = 0, minusDM = 0, trSum = 0;
+      for (let i = 1; i < slice.length; i++) {
+        const diff = slice[i] - slice[i - 1];
+        if (diff > 0) plusDM += diff;
+        else minusDM += Math.abs(diff);
+        trSum += Math.abs(diff);
+      }
+      if (trSum === 0) return 15;
+      const plusDI = (plusDM / trSum) * 100;
+      const minusDI = (minusDM / trSum) * 100;
+      const denom = plusDI + minusDI;
+      return denom === 0 ? 15 : (Math.abs(plusDI - minusDI) / denom) * 100;
+    },
   };
 
   const mcpServer = new McpServer({
@@ -211,6 +413,65 @@ export function attachMcpAndAiBot(app, deps) {
     },
     async ({ clientId, mode }) => ({
       content: [{ type: 'text', text: JSON.stringify(await tools.get_portfolio_summary({ clientId, mode }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'evaluate_strategy_entry',
+    'AI-evaluate whether to enter a trade for a symbol given regime, technicals, and market context. Returns BUY/SELL/NO_TRADE with confidence score.',
+    {
+      symbol: z.string().describe('Stock ticker e.g. RELIANCE'),
+      regime: z.string().describe('Strategy regime e.g. MEAN_REVERSION, TREND_FOLLOWER'),
+      side: z.string().describe('BUY or SELL'),
+      ltp: z.number().describe('Last traded price'),
+      marketRegime: z.string().describe('BULLISH, BEARISH, or SIDEWAYS'),
+      currentPositions: z.string().optional().describe('JSON string of current open positions'),
+    },
+    async ({ symbol, regime, side, ltp, marketRegime, currentPositions }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.evaluate_strategy_entry({ symbol, regime, side, ltp, marketRegime, currentPositions }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'assess_portfolio_risk',
+    'Assess portfolio risk level and whether new entries should be allowed.',
+    {
+      clientId: z.string().default('default'),
+      mode: z.enum(['PAPER', 'LIVE']).default('PAPER'),
+      dailyPnL: z.number().optional(),
+      totalCapital: z.number().optional(),
+    },
+    async ({ clientId, mode, dailyPnL, totalCapital }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.assess_portfolio_risk({ clientId, mode, dailyPnL, totalCapital }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'recommend_regime',
+    'Recommend the best trading regime (TREND_FOLLOWER, MEAN_REVERSION, VWAP_PULLBACK, ORB, AGGRESSIVE_MOMENTUM_GAMBLE) based on market conditions.',
+    {
+      marketRegime: z.string().describe('BULLISH, BEARISH, or SIDEWAYS'),
+      adx14: z.number().describe('ADX14 value'),
+      niftyPct: z.number().describe('NIFTY 50 percent change'),
+      currentRegime: z.string().optional().describe('Current strategy regime'),
+    },
+    async ({ marketRegime, adx14, niftyPct, currentRegime }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.recommend_regime({ marketRegime, adx14, niftyPct, currentRegime }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'recommend_position_size',
+    'Recommend position size based on ATR risk model, account size, and open exposure.',
+    {
+      symbol: z.string().describe('Stock ticker'),
+      ltp: z.number().describe('Last traded price'),
+      totalCapital: z.number().describe('Total trading capital'),
+      maxCapitalPerTrade: z.number().describe('Max capital per single trade'),
+      riskPerTradePct: z.number().optional().describe('Risk percent per trade (default 1.0)'),
+    },
+    async ({ symbol, ltp, totalCapital, maxCapitalPerTrade, riskPerTradePct }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.recommend_position_size({ symbol, ltp, totalCapital, maxCapitalPerTrade, riskPerTradePct }), null, 2) }],
     })
   );
 
@@ -515,4 +776,59 @@ res.json({ success: true, source: 'MCP Live Tools (Zero-Key)', answer: fallbackA
 res.status(500).json({ success: false, message: err.message });
 }
 });
+
+  // ===== NEW: AI Strategy Signal API Routes =====
+  app.post('/api/ai/strategy-signal', async (req, res) => {
+    try {
+      const { symbol, regime, side, ltp, marketRegime, currentPositions } = req.body || {};
+      if (!symbol || !regime || !side || ltp == null) {
+        return res.status(400).json({ success: false, message: 'symbol, regime, side, ltp required' });
+      }
+      const result = await tools.evaluate_strategy_entry({
+        symbol, regime, side, ltp: Number(ltp),
+        marketRegime: marketRegime || 'SIDEWAYS',
+        currentPositions: currentPositions || [],
+      });
+      res.json({ success: true, signal: result });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/ai/regime-recommendation', async (req, res) => {
+    try {
+      const { marketRegime, adx14, niftyPct, currentRegime, regimeStats } = req.body || {};
+      if (!marketRegime || adx14 == null || niftyPct == null) {
+        return res.status(400).json({ success: false, message: 'marketRegime, adx14, niftyPct required' });
+      }
+      const result = await tools.recommend_regime({
+        marketRegime, adx14: Number(adx14), niftyPct: Number(niftyPct),
+        currentRegime, regimeStats,
+      });
+      res.json({ success: true, recommendation: result });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/ai/position-size', async (req, res) => {
+    try {
+      const { symbol, ltp, totalCapital, maxCapitalPerTrade, riskPerTradePct, atrPct, openPositions } = req.body || {};
+      if (!symbol || ltp == null || !totalCapital || !maxCapitalPerTrade) {
+        return res.status(400).json({ success: false, message: 'symbol, ltp, totalCapital, maxCapitalPerTrade required' });
+      }
+      const result = await tools.recommend_position_size({
+        symbol, ltp: Number(ltp), totalCapital: Number(totalCapital),
+        maxCapitalPerTrade: Number(maxCapitalPerTrade),
+        riskPerTradePct: riskPerTradePct ? Number(riskPerTradePct) : 1.0,
+        atrPct: atrPct ? Number(atrPct) : undefined,
+        openPositions: openPositions || [],
+      });
+      res.json({ success: true, sizing: result });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+
 }
