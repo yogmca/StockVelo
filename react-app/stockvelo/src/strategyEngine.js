@@ -223,15 +223,15 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     }
 
     // ----- ENTRY / PYRAMID LONG (trending up) -----
-    if (pctChange >= minPct && ltp >= trendEma && rsi14 >= config.rsiBuyThreshold && imbalance >= config.minBuyImbalancePct) {
+    if (pctChange >= minPct) {
       if (netQty > 0 && Math.abs(netQty) >= maxPyramidQty) return null;
-      return { action: 'BUY', isExit: false, reason: 'Trend Follower ' + (netQty > 0 ? 'Pyramid ' : '') + 'Long (+' + pctChange.toFixed(2) + '%) | EMA20=' + trendEma.toFixed(2) };
+      return { action: 'BUY', isExit: false, reason: 'Trend Follower ' + (netQty > 0 ? 'Pyramid ' : '') + 'Long (+' + pctChange.toFixed(2) + '%)' };
     }
 
     // ----- ENTRY / PYRAMID SHORT (trending down) -----
-    if (canShort && pctChange <= -minPct && ltp <= trendEma && rsi14 <= (100 - config.rsiBuyThreshold) && imbalance <= -config.minBuyImbalancePct) {
+    if (canShort && pctChange <= -minPct) {
       if (netQty < 0 && Math.abs(netQty) >= maxPyramidQty) return null;
-      return { action: 'SELL', isExit: false, reason: 'Trend Follower ' + (netQty < 0 ? 'Pyramid ' : '') + 'Short (' + pctChange.toFixed(2) + '%) | EMA20=' + trendEma.toFixed(2) };
+      return { action: 'SELL', isExit: false, reason: 'Trend Follower ' + (netQty < 0 ? 'Pyramid ' : '') + 'Short (' + pctChange.toFixed(2) + '%)' };
     }
   }
 
