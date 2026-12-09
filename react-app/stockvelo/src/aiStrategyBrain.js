@@ -199,10 +199,15 @@ export function recordTradeOutcome(brain, { symbol, regime, realizedPnL, reason 
 // ===== Professional: Score whether current market is worth trading =====
 // Returns { tradeable, confidence, reasons } — skip trading when conditions are poor
 export function scoreMarketCondition(brain, marketContext = {}, ind = {}) {
+  // Guard against missing brain or market context
+  if (!brain) {
+    return { tradeable: true, score: 50, confidence: 'LOW', reasons: ['Brain not loaded'], regimeWinRate: 0.5, lossStreak: 0 };
+  }
+  if (!marketContext) marketContext = {};
   const regime = marketContext.marketRegime || 'SIDEWAYS';
   const adx14 = ind.adx14 || 0;
   const rsi14 = ind.rsi14 || 50;
-  const stats = brain.regimeMarketStats;
+  const stats = brain.regimeMarketStats || {};
   const mStat = stats[regime] || { trades: 0, wins: 0, netPnL: 0 };
   const regimeWinRate = mStat.trades > 0 ? mStat.wins / mStat.trades : 0.5;
   const regimeNetPnL = mStat.netPnL || 0;
