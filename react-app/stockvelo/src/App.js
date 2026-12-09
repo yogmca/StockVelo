@@ -455,12 +455,26 @@ else alert('Order Error: ' + err.message);
 return false;
 } finally { if (!isAuto) setSubmitting(false); }
 }, [instrumentByToken, orders, tradingMode, productType, getStockPrice, appendAlgoLog]);
+  // ===== Transaction Charges Calculator (Angel One / SmartAPI paper trading) =====
+  function calculateTransactionCharges(side, quantity, price) {
+    const orderValue = quantity * price;
+    const brokerage = 20;
+    const stt = side === "SELL" ? orderValue * 0.00025 : 0;
+    const exchangeCharges = orderValue * 0.0000345;
+    const sebiCharges = orderValue * 0.000001;
+    const stampDuty = side === "BUY" ? orderValue * 0.00003 : 0;
+    const gst = (brokerage + exchangeCharges + sebiCharges) * 0.18;
+    const total = brokerage + stt + exchangeCharges + sebiCharges + stampDuty + gst;
+    return { brokerage, stt, exchange: exchangeCharges, sebi: sebiCharges, stampDuty, gst, total };
+  }
+
 const positions = useMemo(() => {
     const map = {};
 [...orders].reverse().forEach((o) => {
       if (o.status !== "EXECUTED") return;
       const prod = (o.productType || "DELIVERY").toUpperCase();
       const key = o.token + "_" + prod;
+      const orderCharges = calculateTransactionCharges(o.side, o.quantity, o.executionPrice);
       const cur = map[key] || {
         key,
         token: o.token,
@@ -470,7 +484,9 @@ const positions = useMemo(() => {
         netQty: 0,
         avgPrice: 0,
         realizedPnL: 0,
+        totalCharges: 0,
       };
+      cur.totalCharges += orderCharges.total;
       if (o.side === "BUY") {
         if (cur.netQty >= 0) {
           const c = cur.netQty * cur.avgPrice + o.quantity * o.executionPrice;
@@ -502,7 +518,16 @@ const positions = useMemo(() => {
       const investedValue = Math.abs(pos.netQty) * pos.avgPrice;
       const currentValue = Math.abs(pos.netQty) * ltp;
       const gainPct = investedValue > 0 ? (unrealizedPnL / investedValue) * 100 : 0;
-      return { ...pos, ltp, investedValue, currentValue, unrealizedPnL, gainPct, totalPnL: pos.realizedPnL + unrealizedPnL };
+      return {
+        ...pos,
+        ltp,
+        investedValue,
+        currentValue,
+        unrealizedPnL,
+        gainPct,
+        totalCharges: pos.totalCharges || 0,
+        totalPnL: pos.realizedPnL + unrealizedPnL - (pos.totalCharges || 0),
+      };
     });
   }, [orders, getStockPrice]);
 const openPositions = useMemo(() => positions.filter((p) => p.netQty !== 0), [positions]);
@@ -510,7 +535,7 @@ const totalRealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.realized
 const totalUnrealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.unrealizedPnL, 0), [positions]);
 const totalHoldingsCurrent = useMemo(() => openPositions.filter((p) => p.productType === "DELIVERY").reduce((s, p) => s + p.currentValue, 0), [openPositions]);
   const totalIntradayExposure = useMemo(() => openPositions.filter((p) => p.productType === "INTRADAY").reduce((s, p) => s + p.currentValue, 0), [openPositions]);
-const totalPnL = totalRealizedPnL + totalUnrealizedPnL;
+const totalPnL = totalRealizedPnL + totalUnrealizedPnL - positions.reduce((s, p) => s + (p.totalCharges || 0), 0);
 const squaringOffRef = useRef(false);
 const squareOffAll = useCallback(async (isAuto = false) => {
 if (squaringOffRef.current || openPositions.length === 0) return;
