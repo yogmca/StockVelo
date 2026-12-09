@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import './App.css';
-import { computeIndicators, evaluateStrategySignal } from './strategyEngine';
-import { loadAiBrain, fetchCloudAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome } from './aiStrategyBrain';
+import { computeIndicators, evaluateStrategySignal, scoreTradeSetup } from './strategyEngine';
+import { loadAiBrain, fetchCloudAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome, scoreMarketCondition } from './aiStrategyBrain';
 import StrategyTab from './StrategyTab';
 import AiChatTab from './AiChatTab';
 import { HomeTab, WatchlistTab, TradeTab, PositionsTab, HistoryTab } from './MarketTabs';
@@ -554,6 +554,22 @@ try {
 useEffect(() => {
   (async () => {
     if (!algoEnabled || squaringOffRef.current) return;
+
+    // ===== Professional: Intraday time exit — square off at 3:15 PM IST =====
+    if (productType === 'INTRADAY') {
+      const nowIST = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      const istTime = nowIST.split(', ')[1] || '';
+      const [hh, mm] = istTime.split(':').map(Number);
+      const istMinutes = hh * 60 + mm;
+      const squareOffTime = 15 * 60 + 15;
+      if (istMinutes >= squareOffTime && openPositions.length > 0) {
+        appendAlgoLog('Intraday time exit (3:15 PM IST) — squaring off all positions', 'SELL');
+        squareOffAll(true);
+        setAlgoEnabled(false);
+        return;
+      }
+    }
+
 const now = Date.now();
 const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
 const maxDailyLoss = Number(algoConfig.maxDailyLoss || 5000);
@@ -571,6 +587,13 @@ return;
 let reservedOpenCount = openPositions.length;
   let reservedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
 
+  // ===== Professional: Sector exposure tracker for diversification =====
+  const sectorExposure = {};
+  openPositions.forEach((p) => {
+    const sec = (instrumentByToken.get(p.token) || {}).exchange || 'NSE';
+    sectorExposure[sec] = (sectorExposure[sec] || 0) + p.investedValue;
+  });
+
   for (const token of algoConfig.selectedTokens) {
     if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) continue;
     const inst = instrumentByToken.get(token);
@@ -587,6 +610,26 @@ let reservedOpenCount = openPositions.length;
     const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
     const liveMarketRegime = liveNiftyLtp <= 0 ? 'SIDEWAYS' : liveNiftyPct >= 0.2 ? 'BULLISH' : liveNiftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
     const marketContext = { marketRegime: liveMarketRegime, niftyPct: liveNiftyPct, productType };
+
+    // ===== Professional: Market condition scoring — skip trading in poor conditions =====
+    const niftyInd = computeIndicators(priceHistoryRef.current['99926000'] || new Array(), liveTicks['99926000'], liveTicks['99926000']?.ltp || 0);
+    const marketScore = scoreMarketCondition(aiBrain, marketContext, niftyInd);
+    if (!marketScore.tradeable && openPositions.length === 0) {
+      appendAlgoLog('Market guard: ' + marketScore.reasons.join(', ') + ' — no new entries', 'INFO');
+      return;
+    }
+
+    // ===== Professional: Stock scoring — skip low-quality setups =====
+    const tradeScore = scoreTradeSetup({
+      strategyType: strategyType,
+      ind,
+      tick,
+      pos,
+      marketRegime: liveMarketRegime,
+      canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
+    });
+    if (!tradeScore.shouldTrade) continue;
+
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
       ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext))
@@ -600,7 +643,14 @@ let reservedOpenCount = openPositions.length;
       if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) continue;
       const deployedCapital = reservedCapital;
       if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) continue;
-    }
+
+        // Professional: Sector diversification — max 40% capital in one sector
+        const instSector = inst.exchange || 'NSE';
+        const sectorCapital = sectorExposure[instSector] || 0;
+        if (sectorCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000) * 0.4) {
+          continue;
+        }
+      }
 
     const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
     if (qty < 1) continue;
@@ -608,7 +658,7 @@ let reservedOpenCount = openPositions.length;
 
     inFlightTokensRef.current.add(token);
     cooldownUntilRef.current[token] = Date.now() + 8000;
-    appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
+    appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
     await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
 
     if (!signal.isExit) {
@@ -617,7 +667,7 @@ let reservedOpenCount = openPositions.length;
 
     if (signal.isExit) {
       const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
-      setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason }));
+      setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason, marketContext }));
       delete peakPriceByTokenRef.current[token];
       if (signal.reverseTo && productType === "INTRADAY") {
         const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);

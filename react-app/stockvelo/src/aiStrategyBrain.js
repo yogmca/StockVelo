@@ -159,11 +159,89 @@ export function recordTradeOutcome(brain, { symbol, regime, realizedPnL, reason 
     note = `Loss ₹${realizedPnL.toFixed(2)} on ${symbol} (${key}): Tightened RSI (+${next.learnedAdjustments.rsiDelta}) & scaled position size to ${(next.learnedAdjustments.sizeMultiplier * 100).toFixed(0)}%`;
   }
 
-  next.decisionLog = [
-    { id: String(Date.now()) + '_' + Math.random(), time: new Date().toLocaleTimeString(), symbol, regime: key, realizedPnL, note, reason },
-    ...next.decisionLog.slice(0, 11),
-  ];
+  // Track per-symbol performance (professional: know which stocks work)
+  if (!next.symbolStats) next.symbolStats = {};
+  if (!next.symbolStats[symbol]) {
+    next.symbolStats[symbol] = { trades: 0, wins: 0, netPnL: 0, weight: 1.0 };
+  }
+  const sStat = next.symbolStats[symbol];
+  sStat.trades += 1;
+  if (isWin) sStat.wins += 1;
+  sStat.netPnL = Number((sStat.netPnL + realizedPnL).toFixed(2));
+  sStat.weight = Number(Math.min(1.5, Math.max(0.5, 0.5 + (sStat.wins / sStat.trades))).toFixed(2));
+
+  // Track market regime performance
+  if (!next.regimeMarketStats) next.regimeMarketStats = {};
+  const mKey = marketContext?.marketRegime || 'SIDEWAYS';
+  if (!next.regimeMarketStats[mKey]) {
+    next.regimeMarketStats[mKey] = { trades: 0, wins: 0, netPnL: 0 };
+  }
+  const mStat = next.regimeMarketStats[mKey];
+  mStat.trades += 1;
+  if (isWin) mStat.wins += 1;
+  mStat.netPnL = Number((mStat.netPnL + realizedPnL).toFixed(2));
+
+  // Log decision for audit trail
+  next.decisionLog.push({
+    t: Date.now(),
+    symbol,
+    regime: key,
+    realizedPnL,
+    reason,
+    win: isWin,
+  });
+  if (next.decisionLog.length > 50) next.decisionLog = next.decisionLog.slice(-50);
 
   saveAiBrain(next);
   return next;
 }
+
+// ===== Professional: Score whether current market is worth trading =====
+// Returns { tradeable, confidence, reasons } — skip trading when conditions are poor
+export function scoreMarketCondition(brain, marketContext = {}, ind = {}) {
+  const regime = marketContext.marketRegime || 'SIDEWAYS';
+  const adx14 = ind.adx14 || 0;
+  const rsi14 = ind.rsi14 || 50;
+  const stats = brain.regimeMarketStats;
+  const mStat = stats[regime] || { trades: 0, wins: 0, netPnL: 0 };
+  const regimeWinRate = mStat.trades > 0 ? mStat.wins / mStat.trades : 0.5;
+  const regimeNetPnL = mStat.netPnL || 0;
+
+  let score = 50; // neutral start
+  const reasons = [];
+
+  // Regime-based scoring
+  if (regime === 'BULLISH' && regimeNetPnL > 0) { score += 15; reasons.push('Bullish regime profitable'); }
+  if (regime === 'BEARISH' && regimeNetPnL > 0) { score += 15; reasons.push('Bearish regime profitable'); }
+  if (regime === 'SIDEWAYS' && regimeWinRate > 0.5) { score += 10; reasons.push('Sideways win rate OK'); }
+
+  // ADX filter: avoid choppy markets
+  if (adx14 < 15) { score -= 20; reasons.push('ADX too low (choppy)'); }
+  else if (adx14 >= 25) { score += 10; reasons.push('Strong trend ADX'); }
+
+  // RSI extremes: avoid trading at absolute extremes
+  if (rsi14 >= 85 || rsi14 <= 15) { score -= 15; reasons.push('RSI extreme - reversal risk'); }
+
+  // Regime win rate filter
+  if (mStat.trades >= 5) {
+    if (regimeWinRate < 0.4) { score -= 20; reasons.push('Regime win rate < 40%'); }
+    else if (regimeWinRate > 0.6) { score += 10; reasons.push('Regime win rate > 60%'); }
+  }
+
+  // Loss streak guard
+  if (brain.lossStreak >= 3) { score -= 25; reasons.push('Loss streak - pause trading'); }
+  if (brain.lossStreak >= 5) { score -= 25; reasons.push('Extended loss streak - hard pause'); }
+
+  score = Math.min(100, Math.max(0, score));
+  const tradeable = score >= 55;
+
+  return {
+    tradeable,
+    score,
+    confidence: score >= 70 ? 'HIGH' : score >= 55 ? 'MEDIUM' : 'LOW',
+    reasons: reasons.length > 0 ? reasons : ['Neutral conditions'],
+    regimeWinRate,
+    lossStreak: brain.lossStreak,
+  };
+}
+

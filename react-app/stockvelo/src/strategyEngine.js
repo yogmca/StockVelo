@@ -237,3 +237,69 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
 
   return null;
 }
+
+// ===== Professional Stock Scoring System =====
+// Scores a candidate trade from 0-100 based on trend strength, volume, RSI, ADX, and VWAP alignment
+// Returns { score, confidence, reasons } — only take trades with score >= minScore (default 60)
+export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = 'SIDEWAYS', canShort = false }) {
+  const { ltp, ema20, ema50, rsi14, adx14, atr14, bb, vwap } = ind;
+  const imbalance = tick?.buySellImbalance ?? 0;
+  const volRatio = tick?.volRatio ?? 1.0;
+  const pctChange = tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0);
+  const netQty = pos?.netQty ?? 0;
+
+  let score = 0;
+  const reasons = [];
+
+  // --- Trend Alignment (0-25 points) ---
+  const vwapSpreadPct = vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0;
+  const emaAlignment = ema20 > 0 && ema50 > 0 ? (ema20 > ema50 ? 1 : ema20 < ema50 ? -1 : 0) : 0;
+
+  if (strategyType === 'MEAN_REVERSION') {
+    // Mean reversion: buy oversold (low RSI), short overbought (high RSI)
+    if (rsi14 <= 30) { score += 20; reasons.push('Oversold RSI'); }
+    else if (rsi14 <= 40) { score += 10; reasons.push('Near-oversold RSI'); }
+    if (rsi14 >= 70) { score += 20; reasons.push('Overbought RSI'); }
+    else if (rsi14 >= 60) { score += 10; reasons.push('Near-overbought RSI'); }
+    if (adx14 < 20) { score += 5; reasons.push('Sideways ADX'); }
+  } else {
+    // Trend following: buy above VWAP/EMA, short below
+    if (ltp > vwap && vwapSpreadPct > 0.3) { score += 15; reasons.push('Above VWAP'); }
+    if (ltp > ema20 && emaAlignment === 1) { score += 10; reasons.push('Bullish EMA stack'); }
+    if (ltp < vwap && vwapSpreadPct < -0.3) { score += 15; reasons.push('Below VWAP'); }
+    if (ltp < ema20 && emaAlignment === -1) { score += 10; reasons.push('Bearish EMA stack'); }
+  }
+
+  // --- Momentum Strength (0-25 points) ---
+  if (Math.abs(pctChange) >= 1.0) { score += 15; reasons.push('Strong ' + (pctChange > 0 ? 'up' : 'down') + ' move'); }
+  else if (Math.abs(pctChange) >= 0.5) { score += 8; reasons.push('Moderate move'); }
+  if (Math.abs(imbalance) >= 5) { score += 10; reasons.push('Imbalance ' + imbalance.toFixed(1) + '%'); }
+
+  // --- Trend Confirmation (0-25 points) ---
+  if (adx14 >= 25) { score += 15; reasons.push('Strong ADX ' + adx14.toFixed(0)); }
+  else if (adx14 >= 20) { score += 8; reasons.push('ADX ' + adx14.toFixed(0)); }
+  if (volRatio >= 1.5) { score += 10; reasons.push('Volume spike'); }
+
+  // --- Risk/Reward Quality (0-25 points) ---
+  const atrPct = atr14 > 0 && ltp > 0 ? (atr14 / ltp) * 100 : 0;
+  if (atrPct >= 1.0 && atrPct <= 3.0) { score += 15; reasons.push('Healthy ATR ' + atrPct.toFixed(1) + '%'); }
+  else if (atrPct > 0 && atrPct < 1.0) { score += 5; reasons.push('Low volatility'); }
+  if (netQty === 0) { score += 10; reasons.push('Fresh entry'); }
+
+  // Cap at 100
+  score = Math.min(100, Math.max(0, score));
+
+  // Confidence: only take trades with score >= 60
+  const confidence = score >= 60 ? 'HIGH' : score >= 40 ? 'MEDIUM' : 'LOW';
+  const shouldTrade = score >= 60;
+
+  return {
+    score,
+    confidence,
+    shouldTrade,
+    reasons: reasons.length > 0 ? reasons : ['Weak setup'],
+    vwapSpreadPct,
+    emaAlignment,
+    atrPct,
+  };
+}
