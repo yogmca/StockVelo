@@ -542,60 +542,68 @@ appendAlgoLog('Portfolio Profit Lock (+₹' + totalUnrealizedPnL.toFixed(2) + ')
 squareOffAll(true);
 return;
 }
-algoConfig.selectedTokens.forEach(async (token) => {
-if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) return;
-const inst = instrumentByToken.get(token);
-if (!inst || !inst.tradable) return;
-const tick = liveTicks[token];
-const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
-if (!ind.ltp || ind.ltp <= 0) return;
-const pos = openByToken.get(token);
-const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
-const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
-if (pos) peakPriceByTokenRef.current[token] = peakPrice;
 let reservedOpenCount = openPositions.length;
-let reservedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
-const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
-const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
-const liveMarketRegime = liveNiftyLtp <= 0 ? 'SIDEWAYS' : liveNiftyPct >= 0.2 ? 'BULLISH' : liveNiftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
-const marketContext = { marketRegime: liveMarketRegime, niftyPct: liveNiftyPct, productType };
-const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
-      const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
-        ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext))
-        : strategyType;
-      const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
-if (!signal) return;
-if (!signal.isExit) {
-        if (ind.ltp < 20) return;
-        if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) return;
-        if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) return;
-        const deployedCapital = reservedCapital;
-        if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) return;
-      }
-      const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
-if (qty < 1) return;
-if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
-inFlightTokensRef.current.add(token);
-cooldownUntilRef.current[token] = Date.now() + 8000;
-appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
-await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
-if (!signal.isExit) {
-        activeRegimeByTokenRef.current[token] = chosenRegime;
-      }
-      if (signal.isExit) {
-        const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
-        setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason }));
-        delete peakPriceByTokenRef.current[token];
-        if (signal.reverseTo && productType === "INTRADAY") {
-          const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
-          if (revQty >= 1) {
-            appendAlgoLog("REVERSAL FLIP -> " + signal.reverseTo + " " + revQty + " " + inst.symbol + " @ ₹" + ind.ltp.toFixed(2), signal.reverseTo);
-            await executeOrder({ token, side: signal.reverseTo, quantity: revQty, isAuto: true });
-          }
+  let reservedCapital = openPositions.reduce((sum, p) => sum + p.investedValue, 0);
+
+  for (const token of algoConfig.selectedTokens) {
+    if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) continue;
+    const inst = instrumentByToken.get(token);
+    if (!inst || !inst.tradable) continue;
+    const tick = liveTicks[token];
+    const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
+    if (!ind.ltp || ind.ltp <= 0) continue;
+    const pos = openByToken.get(token);
+    const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
+    const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
+    if (pos) peakPriceByTokenRef.current[token] = peakPrice;
+
+    const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
+    const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
+    const liveMarketRegime = liveNiftyLtp <= 0 ? 'SIDEWAYS' : liveNiftyPct >= 0.2 ? 'BULLISH' : liveNiftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
+    const marketContext = { marketRegime: liveMarketRegime, niftyPct: liveNiftyPct, productType };
+    const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
+    const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
+      ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext))
+      : strategyType;
+    const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
+    if (!signal) continue;
+
+    if (!signal.isExit) {
+      if (ind.ltp < 20) continue;
+      if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) continue;
+      if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) continue;
+      const deployedCapital = reservedCapital;
+      if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) continue;
+    }
+
+    const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+    if (qty < 1) continue;
+    if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
+
+    inFlightTokensRef.current.add(token);
+    cooldownUntilRef.current[token] = Date.now() + 8000;
+    appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason, signal.action);
+    await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
+
+    if (!signal.isExit) {
+      activeRegimeByTokenRef.current[token] = chosenRegime;
+    }
+
+    if (signal.isExit) {
+      const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
+      setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason }));
+      delete peakPriceByTokenRef.current[token];
+      if (signal.reverseTo && productType === "INTRADAY") {
+        const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+        if (revQty >= 1) {
+          appendAlgoLog("REVERSAL FLIP -> " + signal.reverseTo + " " + revQty + " " + inst.symbol + " @ ₹" + ind.ltp.toFixed(2), signal.reverseTo);
+          await executeOrder({ token, side: signal.reverseTo, quantity: revQty, isAuto: true });
         }
       }
-inFlightTokensRef.current.delete(token);
-});
+    }
+
+    inFlightTokensRef.current.delete(token);
+  }
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
 
   
