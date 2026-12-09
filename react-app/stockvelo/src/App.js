@@ -599,7 +599,10 @@ let reservedOpenCount = openPositions.length;
   const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
   const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
   const liveMarketRegime = liveNiftyLtp <= 0 ? 'SIDEWAYS' : liveNiftyPct >= 0.2 ? 'BULLISH' : liveNiftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
-  const marketContext = { marketRegime: liveMarketRegime, niftyPct: liveNiftyPct, productType };
+  
+  // Compute NIFTY indicators for AI regime recommendation
+  const niftyInd = computeIndicators(priceHistoryRef.current['99926000'] || new Array(), liveTicks['99926000'] || {}, liveNiftyLtp || 0);
+  
   let aiRecommendedRegime = strategyType;
   if (strategyType === "AI_AUTO_ADAPTIVE" && Date.now() - aiRegimeRef.current.lastCall > 60000) {
     try {
@@ -608,7 +611,7 @@ let reservedOpenCount = openPositions.length;
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           marketRegime: liveMarketRegime,
-          adx14: ind.adx14 || 0,
+          adx14: niftyInd.adx14 || 0,
           niftyPct: liveNiftyPct,
           currentRegime: strategyType,
           regimeStats: aiBrain?.regimeStats || {},
