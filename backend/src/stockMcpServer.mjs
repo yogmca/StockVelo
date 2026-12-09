@@ -323,7 +323,7 @@ export function attachMcpAndAiBot(app, deps) {
       if (!info.found) return info;
       const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
       const closes = candles.map((c) => c.close);
-      const atr14 = calcATR(closes, 14);
+      const atr14 = tools.calcATR(closes, 14);
       const ltpVal = ltp || info.quote?.ltp || closes[closes.length - 1] || 0;
       const actualAtrPct = atrPct || (atr14 > 0 && ltpVal > 0 ? (atr14 / ltpVal) * 100 : 1.5);
       const riskAmount = totalCapital * (riskPerTradePct / 100);
