@@ -526,8 +526,9 @@ try {
   squaringOffRef.current = false;
 }
 }, [openPositions, tradingMode, executeOrder]);
-useEffect(async () => {
-if (!algoEnabled || squaringOffRef.current) return;
+useEffect(() => {
+  (async () => {
+    if (!algoEnabled || squaringOffRef.current) return;
 const now = Date.now();
 const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
 const maxDailyLoss = Number(algoConfig.maxDailyLoss || 5000);
@@ -604,6 +605,7 @@ let reservedOpenCount = openPositions.length;
 
     inFlightTokensRef.current.delete(token);
   }
+  })();
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
 
   
