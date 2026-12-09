@@ -131,9 +131,20 @@ export function attachMcpAndAiBot(app, deps) {
       }
       const quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
       const byTok = new Map(quotes.map((q) => [String(q.token), q]));
+      const RUPEE_TURNOVER_CR = Number(process.env.RUPEE_TURNOVER_CR || 5); // ₹ crore minimum rupee turnover
+      const RUPEE_TURNOVER_FILTER = RUPEE_TURNOVER_CR * 10000000; // ₹5,00,00,000 default
+
       let ranked = pool
         .map((p) => ({ symbol: p.symbol, token: p.token, exchange: exch, quote: byTok.get(String(p.token)) }))
         .filter((x) => x.quote && x.quote.ltp > 0)
+        .filter((x) => {
+          const rupeeTurnover = (x.quote.ltp || 0) * (x.quote.volume || 0);
+          return rupeeTurnover >= RUPEE_TURNOVER_FILTER;
+        })
+        .map((x) => {
+          const rupeeTurnover = (x.quote.ltp || 0) * (x.quote.volume || 0);
+          return { ...x, rupeeTurnoverCr: Number((rupeeTurnover / 10000000).toFixed(2)) };
+        })
         .sort((a, b) => Math.abs(b.quote.pctChange) - Math.abs(a.quote.pctChange))
         .slice(0, limit);
 
@@ -351,6 +362,105 @@ export function attachMcpAndAiBot(app, deps) {
       };
     },
 
+    /* ===== Signal 1: NSE Delivery Percentage ===== */
+    async get_delivery_percentage({ symbol }) {
+      const q = String(symbol || '').trim().toUpperCase();
+      if (!q) return { found: false, message: 'symbol required' };
+      const nseHeaders = {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer': 'https://www.nseindia.com/',
+        'Origin': 'https://www.nseindia.com',
+      };
+      try {
+        // NSE security-wise deliverable position (daily bhavcopy delivery data)
+        const url = `https://www.nseindia.com/api/historical/cm/secureDelivery?symbol=${encodeURIComponent(q)}&dfp=true`;
+        const res = await axios.get(url, { headers: nseHeaders, timeout: 15000 });
+        const data = res.data || {};
+        const deliveries = Array.isArray(data.data) ? data.data : [];
+        const latest = deliveries.length > 0 ? deliveries[0] : null;
+        if (!latest) {
+          return { symbol: q, found: false, message: `No delivery data found for ${q}`, deliveryPct: null };
+        }
+        const deliveryPct = Number(latest.deliverableQtyPct || latest.deliverableQuantityPct || latest.DeliverableQtyPct || 0);
+        const tradedQty = Number(latest.tradedQty || latest.TradedQty || 0);
+        const deliverableQty = Number(latest.deliverableQty || latest.DeliverableQty || 0);
+        return {
+          symbol: q,
+          found: true,
+          deliveryPct: Number(deliveryPct.toFixed(2)),
+          tradedQty,
+          deliverableQty,
+          date: latest.date || latest.DATE || null,
+          interpretation: deliveryPct >= 45 ? 'High delivery (>45%) — real long-term money likely accumulating'
+            : deliveryPct >= 25 ? 'Moderate delivery (25–45%) — mixed delivery/intraday'
+            : deliveryPct > 0 ? 'Low delivery (<25%) — mostly intraday speculation'
+            : 'No delivery data available',
+          note: 'NSE delivery data — not SEBI-registered advice',
+        };
+      } catch (err) {
+        return {
+          symbol: q,
+          found: false,
+          message: `NSE delivery fetch failed: ${err.message}`,
+          deliveryPct: null,
+          note: 'NSE delivery endpoint may require browser session; data unavailable',
+        };
+      }
+    },
+
+    /* ===== Signal 3: Institutional Holding (FII / DII / Promoter) ===== */
+    async get_institutional_holding({ symbol }) {
+      const q = String(symbol || '').trim().toUpperCase();
+      if (!q) return { found: false, message: 'symbol required' };
+      const nseHeaders = {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer': 'https://www.nseindia.com/',
+        'Origin': 'https://www.nseindia.com',
+      };
+      try {
+        // NSE shareholding pattern / corporate filings endpoint
+        const url = `https://www.nseindia.com/api/corporates-pit?index=equities&symbol=${encodeURIComponent(q)}`;
+        const res = await axios.get(url, { headers: nseHeaders, timeout: 15000 });
+        const data = res.data || {};
+        // NSE shareholding pattern typically has nested category-wise holding
+        const shareholding = data.shareholdingPattern || data.data || {};
+        const categories = Array.isArray(shareholding) ? shareholding : (shareholding.categoryWiseShareholding || []);
+        const fii = categories.find((c) => String(c.category || '').toUpperCase().includes('FOREIGN') || String(c.category || '').toUpperCase().includes('FII'));
+        const dii = categories.find((c) => String(c.category || '').toUpperCase().includes('DOMESTIC') || String(c.category || '').toUpperCase().includes('DII') || String(c.category || '').toUpperCase().includes('MUTUAL'));
+        const promoter = categories.find((c) => String(c.category || '').toUpperCase().includes('PROMOTER'));
+        const pct = (val) => Number(val || 0);
+        return {
+          symbol: q,
+          found: true,
+          fiiHoldingPct: pct(fii && (fii.percentage || fii.Percentage || fii.holdingPct)),
+          diiHoldingPct: pct(dii && (dii.percentage || dii.Percentage || dii.holdingPct)),
+          promoterHoldingPct: pct(promoter && (promoter.percentage || promoter.Percentage || promoter.holdingPct)),
+          interpretation: (() => {
+            const f = fii && (fii.percentage || fii.Percentage || fii.holdingPct);
+            const p = promoter && (promoter.percentage || promoter.Percentage || promoter.holdingPct);
+            const fNum = Number(f || 0);
+            const pNum = Number(p || 0);
+            if (fNum > 15 && pNum > 50) return 'Strong institutional + promoter backing — FII/DII accumulation with committed promoters';
+            if (fNum > 15) return 'Institutional interest (FII/DII >15%) — smart money present';
+            if (pNum > 50) return 'Promoter-dominated (>50%) — check for pledging risk';
+            return 'Limited institutional/promoter visibility from this source';
+          })(),
+          note: 'NSE shareholding pattern — not SEBI-registered advice',
+        };
+      } catch (err) {
+        return {
+          symbol: q,
+          found: false,
+          message: `NSE institutional holding fetch failed: ${err.message}`,
+          note: 'NSE corporate filing endpoint may require browser session; data unavailable',
+        };
+      }
+    },
+
     calcATR(values, period = 14) {
       if (values.length < 2) return values[0] * 0.005 || 1;
       const slice = values.slice(-(period + 1));
@@ -362,6 +472,18 @@ export function attachMcpAndAiBot(app, deps) {
     },
 
     calcADX(values, period = 14) {
+      if (values.length < 2) return 15;
+      const slice = values.slice(-(period + 1));
+      let trSum = 0;
+      let plusDM = 0;
+      let minusDM = 0;
+      for (let i = 1; i < slice.length; i++) {
+        const up = slice[i] - slice[i - 1];
+        const down = slice[i - 1] - slice[i];
+        if (up > down && up > 0) plusDM += up;
+        else if (down > up && down > 0) minusDM += down;
+        trSum += Math.abs(slice[i] - slice[i - 1]);
+      }
       if (trSum === 0) return 15;
       const plusDI = (plusDM / trSum) * 100;
       const minusDI = (minusDM / trSum) * 100;
@@ -473,6 +595,24 @@ export function attachMcpAndAiBot(app, deps) {
     },
     async ({ symbol, ltp, totalCapital, maxCapitalPerTrade, riskPerTradePct }) => ({
       content: [{ type: 'text', text: JSON.stringify(await tools.recommend_position_size({ symbol, ltp, totalCapital, maxCapitalPerTrade, riskPerTradePct }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'get_delivery_percentage',
+    'Fetch NSE delivery percentage for a symbol — helps distinguish real delivery money from intraday speculation.',
+    { symbol: z.string().describe('NSE stock symbol e.g. RELIANCE, APOLLO') },
+    async ({ symbol }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.get_delivery_percentage({ symbol }), null, 2) }],
+    })
+  );
+
+  mcpServer.tool(
+    'get_institutional_holding',
+    'Fetch NSE institutional holding (FII / DII / Promoter) breakdown for a symbol.',
+    { symbol: z.string().describe('NSE stock symbol e.g. RELIANCE, APOLLO') },
+    async ({ symbol }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await tools.get_institutional_holding({ symbol }), null, 2) }],
     })
   );
 
@@ -826,6 +966,32 @@ res.status(500).json({ success: false, message: err.message });
         openPositions: openPositions || [],
       });
       res.json({ success: true, sizing: result });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/ai/delivery-percentage', async (req, res) => {
+    try {
+      const { symbol } = req.body || {};
+      if (!symbol) {
+        return res.status(400).json({ success: false, message: 'symbol required' });
+      }
+      const result = await tools.get_delivery_percentage({ symbol });
+      res.json({ success: true, delivery: result });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/ai/institutional-holding', async (req, res) => {
+    try {
+      const { symbol } = req.body || {};
+      if (!symbol) {
+        return res.status(400).json({ success: false, message: 'symbol required' });
+      }
+      const result = await tools.get_institutional_holding({ symbol });
+      res.json({ success: true, holding: result });
     } catch (err) {
       res.status(500).json({ success: false, message: err.message });
     }

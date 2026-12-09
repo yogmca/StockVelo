@@ -586,18 +586,26 @@ app.get("/api/strategy/scan", async (req, res) => {
       }
     }
 
+    const rupeeTurnoverCrThresh = Number(process.env.RUPEE_TURNOVER_CR || 5) * 10000000; // ₹ crore → rupees
     const liquidPool = sampled
       .map((inst) => ({ inst, quote: quoteByToken.get(String(inst.token)) || null }))
       .filter(({ quote }) => {
         if (!quote || quote.ltp <= 0) return false;
         if (scanExchange === "MCX" || sector === "METALS_GOLD_SILVER") return true;
+        // Rupee turnover filter: ltp * volume >= ₹X crore (configurable via RUPEE_TURNOVER_CR, default ₹5 crore)
+        const rupeeTurnover = quote.ltp * (quote.volume || 0);
+        if (rupeeTurnover < rupeeTurnoverCrThresh) return false;
         return quote.ltp >= 50 && quote.ltp <= 25000 && quote.volume >= 100000;
+      })
+      .map(({ inst, quote }) => {
+        const rupeeTurnover = quote.ltp * (quote.volume || 0);
+        return { inst, quote, rupeeTurnoverCr: Number((rupeeTurnover / 10000000).toFixed(2)) };
       })
       .sort((a, b) => Math.abs(b.quote.pctChange) - Math.abs(a.quote.pctChange));
 
     const finalSelection = (liquidPool.length > 0 ? liquidPool : sampled.map((inst) => ({ inst, quote: quoteByToken.get(String(inst.token)) || null }))).slice(0, limit);
 
-    const candidates = finalSelection.map(({ inst, quote }) => ({
+    const candidates = finalSelection.map(({ inst, quote, rupeeTurnoverCr }) => ({
       token: String(inst.token),
       exchange: inst.exchange || scanExchange,
       symbol: inst.symbol,
@@ -606,6 +614,7 @@ app.get("/api/strategy/scan", async (req, res) => {
       tradable: true,
       suggestedSide: mode === "MEAN_REVERSION" ? "BOTH" : "BUY_AND_SELL",
       quote,
+      rupeeTurnoverCr,
     }));
 
     res.json({
@@ -889,7 +898,7 @@ attachMcpAndAiBot(app, {
       const doc = await AiBrain.findOne({ key: clientId }).lean();
       return doc ? doc.state : null;
     }
-    return memoryAiBrainByUser.get(clientId) || null;
+    return memoryAiBrain || null;
   },
 });
 
