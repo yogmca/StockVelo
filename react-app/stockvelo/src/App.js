@@ -192,6 +192,7 @@ function App() {
   const peakPriceByTokenRef = useRef({});
   const cooldownUntilRef = useRef({});
   const inFlightTokensRef = useRef(new Set());
+  const aiRegimeRef = useRef({ lastCall: 0, regime: null, confidence: 0 });
 
   const instrumentByToken = useMemo(() => new Map(instruments.map((i) => [i.token, i])), [instruments]);
 
@@ -594,6 +595,34 @@ let reservedOpenCount = openPositions.length;
     sectorExposure[sec] = (sectorExposure[sec] || 0) + p.investedValue;
   });
 
+  // ===== AI: Regime recommendation — called once per loop cycle (max once per minute) ====
+  let aiRecommendedRegime = strategyType;
+  if (strategyType === "AI_AUTO_ADAPTIVE" && Date.now() - aiRegimeRef.current.lastCall > 60000) {
+    try {
+      const regimeRes = await fetch(API_BASE + "/api/ai/regime-recommendation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          marketRegime: liveMarketRegime,
+          adx14: ind.adx14 || 0,
+          niftyPct: liveNiftyPct,
+          currentRegime: strategyType,
+          regimeStats: aiBrain?.regimeStats || {},
+        }),
+      });
+      const regimeData = await regimeRes.json();
+      if (regimeData.success && regimeData.recommendation && regimeData.recommendation.confidence >= 70) {
+        aiRegimeRef.current.lastCall = Date.now();
+        aiRegimeRef.current.regime = regimeData.recommendation.recommendedRegime;
+        aiRegimeRef.current.confidence = regimeData.recommendation.confidence;
+        appendAlgoLog("AI Regime: " + regimeData.recommendation.recommendedRegime + " (confidence " + regimeData.recommendation.confidence + "%) — " + regimeData.recommendation.reasoning, "INFO");
+      }
+    } catch (err) {
+      console.error("AI regime recommendation error:", err.message);
+    }
+  }
+  aiRecommendedRegime = aiRegimeRef.current.regime || strategyType;
+
   for (const token of algoConfig.selectedTokens) {
     if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) continue;
     const inst = instrumentByToken.get(token);
@@ -632,10 +661,44 @@ let reservedOpenCount = openPositions.length;
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
-      ? (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext))
+      ? (aiRegimeRef.current.regime && Date.now() - aiRegimeRef.current.lastCall < 60000
+        ? aiRegimeRef.current.regime
+        : (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext)))
       : strategyType;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) continue;
+
+    // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
+    if (signal.action && signal.action !== "EXIT") {
+      try {
+        const signalRes = await fetch(API_BASE + "/api/ai/strategy-signal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol: inst.symbol,
+            regime: chosenRegime,
+            side: signal.action,
+            ltp: ind.ltp,
+            marketRegime: liveMarketRegime,
+            rsi14: ind.rsi14,
+            adx14: ind.adx14,
+            buySellImbalance: tick?.buySellImbalance,
+            currentPositions: JSON.stringify(openPositions.map((p) => ({ token: p.token, side: p.netQty > 0 ? "BUY" : "SELL", qty: Math.abs(p.netQty), ltp: p.ltp }))),
+          }),
+        });
+        const signalData = await signalRes.json();
+        if (signalData.success && signalData.signal) {
+          if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW") {
+            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + signalData.signal.reason?.join(", "), "INFO");
+            continue;
+          }
+          appendAlgoLog("AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence, "INFO");
+        }
+      } catch (err) {
+        console.error("AI strategy signal error:", err.message);
+        // Continue with original signal if AI fails
+      }
+    }
 
     if (!signal.isExit) {
       if (ind.ltp < 20) continue;
@@ -652,7 +715,32 @@ let reservedOpenCount = openPositions.length;
         }
       }
 
-    const qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+    let qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+    // ===== AI: Position sizing — ATR-based risk model ====
+    if (!signal.isExit) {
+      try {
+        const sizeRes = await fetch(API_BASE + "/api/ai/position-size", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol: inst.symbol,
+            ltp: ind.ltp,
+            totalCapital: algoConfig.maxTotalCapital || 75000,
+            maxCapitalPerTrade: algoConfig.maxCapitalPerTrade || 15000,
+            riskPerTradePct: 1.0,
+            atrPct: ind.atr14 > 0 && ind.ltp > 0 ? (ind.atr14 / ind.ltp) * 100 : undefined,
+            openPositions: openPositions.map((p) => ({ token: p.token, investedValue: p.investedValue })),
+          }),
+        });
+        const sizeData = await sizeRes.json();
+        if (sizeData.success && sizeData.sizing && sizeData.sizing.recommendedQty > 0) {
+          qty = sizeData.sizing.recommendedQty;
+          appendAlgoLog("AI Size: " + inst.symbol + " qty=" + qty + " capital=₹" + sizeData.sizing.recommendedCapital, "INFO");
+        }
+      } catch (err) {
+        console.error("AI position size error:", err.message);
+      }
+    }
     if (qty < 1) continue;
     if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
 
@@ -673,6 +761,29 @@ let reservedOpenCount = openPositions.length;
         const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
         if (revQty >= 1) {
           appendAlgoLog("REVERSAL FLIP -> " + signal.reverseTo + " " + revQty + " " + inst.symbol + " @ ₹" + ind.ltp.toFixed(2), signal.reverseTo);
+          // ===== AI: Position sizing for reversal flip ====
+          try {
+            const sizeRes = await fetch(API_BASE + "/api/ai/position-size", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                symbol: inst.symbol,
+                ltp: ind.ltp,
+                totalCapital: algoConfig.maxTotalCapital || 75000,
+                maxCapitalPerTrade: algoConfig.maxCapitalPerTrade || 15000,
+                riskPerTradePct: 1.0,
+                atrPct: ind.atr14 > 0 && ind.ltp > 0 ? (ind.atr14 / ind.ltp) * 100 : undefined,
+                openPositions: openPositions.map((p) => ({ token: p.token, investedValue: p.investedValue })),
+              }),
+            });
+            const sizeData = await sizeRes.json();
+            if (sizeData.success && sizeData.sizing && sizeData.sizing.recommendedQty > 0) {
+              revQty = sizeData.sizing.recommendedQty;
+              appendAlgoLog("AI Size: " + inst.symbol + " rev qty=" + revQty + " capital=₹" + sizeData.sizing.recommendedCapital, "INFO");
+            }
+          } catch (err) {
+            console.error("AI position size error:", err.message);
+          }
           await executeOrder({ token, side: signal.reverseTo, quantity: revQty, isAuto: true });
         }
       }
