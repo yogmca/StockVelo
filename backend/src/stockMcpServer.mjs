@@ -174,7 +174,7 @@ export function attachMcpAndAiBot(app, deps) {
       const ema20 = calcEma(closes, 20);
       const ema50 = calcEma(closes, 50);
       const rsi = calcRsi(closes, 14);
-      const adx = calcADX(closes, 14);
+      const adx = tools.calcADX(closes, 14);
       const ltpVal = ltp || info.quote?.ltp || closes[closes.length - 1] || 0;
       const vwap = info.quote?.vwap || ltpVal;
       const volRatio = info.quote?.volRatio ?? 1.0;
@@ -351,16 +351,17 @@ export function attachMcpAndAiBot(app, deps) {
       };
     },
 
-    async calcADX(values, period = 14) {
-      if (values.length < 4) return 22;
+    async calcATR(values, period = 14) {
+      if (values.length < 2) return values[0] * 0.005 || 1;
       const slice = values.slice(-(period + 1));
-      let plusDM = 0, minusDM = 0, trSum = 0;
+      let trSum = 0;
       for (let i = 1; i < slice.length; i++) {
-        const diff = slice[i] - slice[i - 1];
-        if (diff > 0) plusDM += diff;
-        else minusDM += Math.abs(diff);
-        trSum += Math.abs(diff);
+        trSum += Math.abs(slice[i] - slice[i - 1]);
       }
+      return trSum / (slice.length - 1);
+    },
+
+    async calcADX(values, period = 14) {
       if (trSum === 0) return 15;
       const plusDI = (plusDM / trSum) * 100;
       const minusDI = (minusDM / trSum) * 100;
