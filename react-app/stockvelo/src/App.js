@@ -526,7 +526,7 @@ try {
   squaringOffRef.current = false;
 }
 }, [openPositions, tradingMode, executeOrder]);
-useEffect(() => {
+useEffect(async () => {
 if (!algoEnabled || squaringOffRef.current) return;
 const now = Date.now();
 const openByToken = new Map(openPositions.filter((p) => p.productType === productType).map((p) => [p.token, p]));
