@@ -184,7 +184,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     const trailPct = Number(config.trendTrailPct ?? 0.8);
     const maxPyramid = Number(config.trendMaxPyramid ?? 3);
     const trendEma = ind.ema20 || ltp;
-    const maxPyramidQty = Math.floor((algoConfig.maxCapitalPerTrade || 15000) * maxPyramid / ltp);
+    const maxPyramidQty = Math.floor((config.maxCapitalPerTrade || 15000) * maxPyramid / ltp);
 
     // ----- EXIT LONG (SELL) -----
     if (netQty > 0) {
