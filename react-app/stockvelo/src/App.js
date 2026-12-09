@@ -596,6 +596,10 @@ let reservedOpenCount = openPositions.length;
   });
 
   // ===== AI: Regime recommendation — called once per loop cycle (max once per minute) ====
+  const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
+  const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
+  const liveMarketRegime = liveNiftyLtp <= 0 ? 'SIDEWAYS' : liveNiftyPct >= 0.2 ? 'BULLISH' : liveNiftyPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
+  const marketContext = { marketRegime: liveMarketRegime, niftyPct: liveNiftyPct, productType };
   let aiRecommendedRegime = strategyType;
   if (strategyType === "AI_AUTO_ADAPTIVE" && Date.now() - aiRegimeRef.current.lastCall > 60000) {
     try {
