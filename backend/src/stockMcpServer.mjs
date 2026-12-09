@@ -351,7 +351,7 @@ export function attachMcpAndAiBot(app, deps) {
       };
     },
 
-    async calcATR(values, period = 14) {
+    calcATR(values, period = 14) {
       if (values.length < 2) return values[0] * 0.005 || 1;
       const slice = values.slice(-(period + 1));
       let trSum = 0;
@@ -361,7 +361,7 @@ export function attachMcpAndAiBot(app, deps) {
       return trSum / (slice.length - 1);
     },
 
-    async calcADX(values, period = 14) {
+    calcADX(values, period = 14) {
       if (trSum === 0) return 15;
       const plusDI = (plusDM / trSum) * 100;
       const minusDI = (minusDM / trSum) * 100;
