@@ -747,6 +747,10 @@ let reservedOpenCount = openPositions.length;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); continue; }
 
+    // ===== Set in-flight & cooldown BEFORE async AI calls to block concurrent ticks ====
+    inFlightTokensRef.current.add(token);
+    cooldownUntilRef.current[token] = Date.now() + 8000;
+
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
     if (signal.action && signal.action !== "EXIT") {
       try {
@@ -825,8 +829,6 @@ let reservedOpenCount = openPositions.length;
     if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); continue; }
     if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
 
-    inFlightTokensRef.current.add(token);
-    cooldownUntilRef.current[token] = Date.now() + 8000;
     appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
     const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
     if (orderResult) {
