@@ -696,13 +696,13 @@ let reservedOpenCount = openPositions.length;
     const niftyInd = computeIndicators(priceHistoryRef.current['99926000'] || new Array(), liveTicks['99926000'], liveTicks['99926000']?.ltp || 0);
     const marketScore = scoreMarketCondition(aiBrain, marketContext, niftyInd);
     if (!marketScore.tradeable && openPositions.length === 0) {
-      const guardMsg = 'Market guard: ' + marketScore.reasons.join(', ') + ' — no new entries';
+      const guardMsg = 'Market guard: ' + marketScore.reasons.join(', ') + ' — caution: low-probability entries';
       const last = lastLogByToken.current['MARKET_GUARD'];
       if (last !== guardMsg) {
         lastLogByToken.current['MARKET_GUARD'] = guardMsg;
-        appendAlgoLog(guardMsg, 'INFO');
+        appendAlgoLog(guardMsg, 'WARN');
       }
-      return;
+      // Do NOT return — let individual stocks be evaluated anyway
     }
 
     // ===== Professional: Stock scoring — skip low-quality setups =====

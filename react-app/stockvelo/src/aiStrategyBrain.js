@@ -238,7 +238,7 @@ export function scoreMarketCondition(brain, marketContext = {}, ind = {}) {
   if (brain.lossStreak >= 5) { score -= 25; reasons.push('Extended loss streak - hard pause'); }
 
   score = Math.min(100, Math.max(0, score));
-  const tradeable = score >= 55;
+  const tradeable = score >= 40;
 
   return {
     tradeable,

@@ -289,9 +289,9 @@ export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = '
   // Cap at 100
   score = Math.min(100, Math.max(0, score));
 
-  // Confidence: only take trades with score >= 60
-  const confidence = score >= 60 ? 'HIGH' : score >= 40 ? 'MEDIUM' : 'LOW';
-  const shouldTrade = score >= 60;
+  // Confidence: only take trades with score >= 45
+  const confidence = score >= 70 ? 'HIGH' : score >= 50 ? 'MEDIUM' : 'LOW';
+  const shouldTrade = score >= 45;
 
   // Build a human-readable rejection reason when not tradeable
   let reason = 'Weak setup';
