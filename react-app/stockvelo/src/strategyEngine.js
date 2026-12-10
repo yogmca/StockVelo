@@ -235,6 +235,23 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     }
   }
 
+  // ===== FALLBACK: Basic momentum entry when no strict strategy matches =====
+  // Allows intraday entries on stocks with upward momentum even if specific strategy conditions aren't perfectly met
+  if (netQty === 0 && ltp > 0 && vwap > 0) {
+    const pctChange = tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0);
+    const rsiOk = rsi14 >= 30 && rsi14 <= 75;
+    const momentumUp = pctChange > 0 || imbalance > 0;
+    const aboveVwap = ltp >= vwap * 0.995; // within 0.5% of VWAP counts as above
+
+    if (aboveVwap && rsiOk && momentumUp) {
+      return {
+        action: 'BUY',
+        isExit: false,
+        reason: 'Momentum fallback BUY (' + pctChange.toFixed(2) + '% vs VWAP | RSI=' + rsi14.toFixed(1) + ' | Imbalance=' + imbalance.toFixed(1) + '%)',
+      };
+    }
+  }
+
   return null;
 }
 
@@ -289,9 +306,9 @@ export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = '
   // Cap at 100
   score = Math.min(100, Math.max(0, score));
 
-  // Confidence: only take trades with score >= 45
+  // Confidence: only take trades with score >= 35
   const confidence = score >= 70 ? 'HIGH' : score >= 50 ? 'MEDIUM' : 'LOW';
-  const shouldTrade = score >= 45;
+  const shouldTrade = score >= 35;
 
   // Build a human-readable rejection reason when not tradeable
   let reason = 'Weak setup';
