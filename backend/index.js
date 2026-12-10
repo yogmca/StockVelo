@@ -519,7 +519,7 @@ async function loadNseScripMaster() {
     if (Array.isArray(response.data)) {
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
-      const mcxTargets = new Set(["GOLD", "GOLDM", "SILVER", "SILVERM", "COPPER", "ZINC", "ALUMINIUM", "CRUDEOIL"]);
+      const mcxTargets = new Set(["GOLD", "GOLDM", "GOLDTEN", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "LEAD", "ALUMINIUM", "CRUDEOIL", "NATURALGAS"]);
       const mcxRaw = response.data
         .filter((item) => {
           if (item.exch_seg !== "MCX") return false;
@@ -686,11 +686,22 @@ app.get("/api/strategy/scan", async (req, res) => {
 
     let pool = [];
     let scanExchange = "NSE";
-    if (sector === "MCX_COMMODITIES") {
+    let effectiveSector = sector;
+    if (sector === "MULTI_ASSET") {
+      const istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const mins = istNow.getHours() * 60 + istNow.getMinutes();
+      const isNseOpen = mins >= (9 * 60 + 15) && mins <= (15 * 60 + 30);
+      effectiveSector = isNseOpen ? "NSE_AND_METALS" : "MCX_COMMODITIES";
+    }
+    if (effectiveSector === "MCX_COMMODITIES") {
       scanExchange = "MCX";
       pool = mcxCommodityCache;
-    } else if (sector === "METALS_GOLD_SILVER") {
+    } else if (effectiveSector === "METALS_GOLD_SILVER") {
       pool = catalog.filter((i) => i.tradable && METAL_GOLD_SILVER_SYMBOLS.has(i.symbol));
+    } else if (effectiveSector === "NSE_AND_METALS") {
+      const metals = catalog.filter((i) => i.tradable && METAL_GOLD_SILVER_SYMBOLS.has(i.symbol));
+      const eq = catalog.filter((i) => i.tradable && i.tradingSymbol && i.tradingSymbol.endsWith("-EQ") && !i.symbol.endsWith("BEES") && !i.symbol.endsWith("IETF") && !i.symbol.endsWith("ETF") && !METAL_GOLD_SILVER_SYMBOLS.has(i.symbol));
+      pool = [...metals, ...eq];
     } else {
       pool = catalog.filter(
         (i) =>

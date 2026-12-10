@@ -75,7 +75,7 @@ export default function StrategyTab({
           disabled: scanning,
           onClick: handleManualScan,
           style: { background: '#1d4ed8', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' },
-        }, scanning ? 'Scanning SmartAPI...' : 'Scan & Load Top NSE Stocks'),
+        }, scanning ? 'Scanning SmartAPI...' : 'Scan & Load Market Assets'),
         h('button', {
           onClick: async () => {
             const next = !algoEnabled;
@@ -139,8 +139,26 @@ export default function StrategyTab({
         h('input', { type: 'number', step: '1', value: algoConfig.trendMaxPyramid, onChange: (e) => setAlgoConfig((p) => ({ ...p, trendMaxPyramid: Number(e.target.value) })), style: { width: '70px', padding: 5 } }),
       ),
     ),
-    h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
-      h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
+    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12 } },
+      h('div', null,
+        h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Asset Universe / Sector:'),
+        h('select', {
+          value: marketSector || 'MULTI_ASSET',
+          onChange: (e) => {
+            const nextSec = e.target.value;
+            if (typeof setMarketSector === 'function') setMarketSector(nextSec);
+            if (typeof appendAlgoLog === 'function') appendAlgoLog('Switched Asset Universe -> ' + nextSec, 'INFO');
+          },
+          style: { width: '100%', padding: 8, fontWeight: 600, background: '#f8fafc' }
+        },
+          h('option', { value: 'MULTI_ASSET' }, 'Multi-Asset Mode (NSE Equities + Metals 9:15–3:30 PM -> MCX Commodities 3:30–11:30 PM IST)'),
+          h('option', { value: 'ALL_NSE' }, 'All NSE Equities Only'),
+          h('option', { value: 'METALS_GOLD_SILVER' }, 'Metals, Gold & Silver (NSE Stocks & ETFs)'),
+          h('option', { value: 'MCX_COMMODITIES' }, 'MCX Commodities Only (GOLD, SILVER, CRUDEOIL, COPPER)')
+        )
+      ),
+      h('div', null,
+        h('label', { style: { display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 } }, 'Select Strategy Regime:'),
       h('select', { value: strategyType, onChange: (e) => { const next = e.target.value; setStrategyType(next); if (typeof appendAlgoLog === 'function') appendAlgoLog('Switched Strategy Regime -> ' + next); }, style: { width: '100%', padding: 8, fontWeight: 600 } },
         h('option', { value: 'AI_AUTO_ADAPTIVE' }, '0. AI Adaptive Brain (Self-Learning Multi-Strategy Selector & Auto-Tuner)'),
         h('option', { value: 'TOP_RISING_REVERSAL' }, '1. Intraday Top Rising Momentum + Reversal Flip (Buys Top Gainers + Reverses at Threshold)'),
@@ -149,6 +167,7 @@ export default function StrategyTab({
         h('option', { value: 'MEAN_REVERSION' }, '4. Mean Reversion (Sideways ADX 14 < 20 + Bollinger Bands + RSI)'),
         h('option', { value: 'AGGRESSIVE_MOMENTUM_GAMBLE' }, '5. Aggressive Momentum Gamble (Bi-Directional Top +ve/-ve Trend Rider + Dynamic ATR Trail)'),
         h('option', { value: 'TREND_FOLLOWER' }, '6. Trend Follower (Pyramids into Uptrends/Downtrends, Trailing Stop + Profit Target)')
+      )
       )
     ),
 

@@ -157,7 +157,7 @@ function App() {
   const [premarketBrief, setPremarketBrief] = useState(() => { try { return JSON.parse(sessionStorage.getItem('sv_premarket_brief') || 'null'); } catch { return null; } });
   const [autoScanEnabled, setAutoScanEnabled] = useState(true);
   const [strategyType, setStrategyType] = useState(() => localStorage.getItem('sv_strategy_type') || 'AI_AUTO_ADAPTIVE');
-  const [marketSector, setMarketSector] = useState('ALL_NSE');
+  const [marketSector, setMarketSector] = useState('MULTI_ASSET');
   const [algoConfig, setAlgoConfig] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("sv_algo_config") || "null");
@@ -966,7 +966,7 @@ let reservedOpenCount = openPositions.length;
 
   const runAutoMarketScan = useCallback(async () => {
     try {
-      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + strategyType + "&limit=5");
+      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + strategyType + "&sector=" + encodeURIComponent(marketSector || "MULTI_ASSET") + "&limit=10");
       const data = await res.json();
       if (!data.success || !Array.isArray(data.candidates)) return;
 
@@ -977,6 +977,7 @@ let reservedOpenCount = openPositions.length;
           if (!existing.has(c.token)) {
             added.push({
               token: c.token,
+              exchange: c.exchange || "NSE",
               symbol: c.symbol,
               tradingSymbol: c.tradingSymbol,
               name: c.name,
@@ -1022,7 +1023,7 @@ let reservedOpenCount = openPositions.length;
     } catch (err) {
       appendAlgoLog("Scanner error: " + err.message, "ERROR");
     }
-  }, [strategyType, isLive, appendAlgoLog]);
+  }, [strategyType, marketSector, isLive, appendAlgoLog]);
 
   useEffect(() => {
     if (!algoEnabled || !autoScanEnabled) return;
