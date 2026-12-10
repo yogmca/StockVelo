@@ -79,15 +79,24 @@ function calculateTransactionCharges({ side, productType, quantity, price, excha
   const isDelivery = String(productType || 'INTRADAY').toUpperCase() === 'DELIVERY';
   const isBuy = String(side || 'BUY').toUpperCase() === 'BUY';
 
-  // Brokerage: min(per_order, pct * turnover)
-  const brokerage = Math.min(
-    getEnvNum('BROKERAGE_PER_ORDER', 20),
-    (getEnvPct('BROKERAGE_PCT', 0.03) / 100) * turnover
-  );
+  // Brokerage: Angel One zero brokerage on Equity Delivery by default
+  // For intraday: min(per_order, pct * turnover)
+  let brokerage = 0;
+  if (!isDelivery) {
+    brokerage = Math.min(
+      getEnvNum('BROKERAGE_PER_ORDER', 20),
+      (getEnvPct('BROKERAGE_PCT', 0.03) / 100) * turnover
+    );
+  }
 
-  // STT: sell side only
-  const sttPct = isDelivery ? getEnvPct('STT_DELIVERY_SELL_PCT', 0.025) : getEnvPct('STT_INTRADAY_SELL_PCT', 0.025);
-  const stt = !isBuy ? (sttPct / 100) * turnover : 0;
+  // STT: Delivery = 0.10% on BOTH buy & sell; Intraday = 0.025% on sell only
+  let sttPct = 0;
+  if (isDelivery) {
+    sttPct = getEnvPct('STT_DELIVERY_BUY_PCT', 0.10); // applies to both buy and sell
+  } else if (!isBuy) {
+    sttPct = getEnvPct('STT_INTRADAY_SELL_PCT', 0.025); // intraday sell only
+  }
+  const stt = (sttPct / 100) * turnover;
 
   // Exchange transaction charge: both sides
   const exchCharge = (getEnvPct('EXCHANGE_CHARGE_PCT', 0.003) / 100) * turnover;
