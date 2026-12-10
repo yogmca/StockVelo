@@ -768,7 +768,8 @@ let reservedOpenCount = openPositions.length;
         const signalData = await signalRes.json();
         if (signalData.success && signalData.signal) {
           if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW") {
-            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + signalData.signal.reason?.join(", "), "INFO");
+            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.signal.reasons || []).join(", "), "INFO");
+            cooldownUntilRef.current[token] = Date.now() + 30000;
             continue;
           }
           appendAlgoLog("AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence, "INFO");

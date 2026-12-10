@@ -441,6 +441,7 @@ const fallbackNseInstruments = [
   { token: '10999', tradingSymbol: 'MARUTI-EQ', symbol: 'MARUTI', name: 'Maruti Suzuki India Ltd', tradable: true },
   { token: '3351', tradingSymbol: 'SUNPHARMA-EQ', symbol: 'SUNPHARMA', name: 'Sun Pharmaceutical Ind', tradable: true },
   { token: '17963', tradingSymbol: 'NESTLEIND-EQ', symbol: 'NESTLEIND', name: 'Nestle India Ltd', tradable: true },
+  { token: '16682', tradingSymbol: 'RAIN-EQ', symbol: 'RAIN', name: 'RAIN Industries Ltd', tradable: true },
   { token: '25', tradingSymbol: 'ADANIENT-EQ', symbol: 'ADANIENT', name: 'Adani Enterprises Ltd', tradable: true },
   { token: '15083', tradingSymbol: 'ADANIPORTS-EQ', symbol: 'ADANIPORTS', name: 'Adani Ports & SEZ Ltd', tradable: true },
 ];

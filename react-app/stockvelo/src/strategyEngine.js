@@ -224,12 +224,14 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
 
     // ----- ENTRY / PYRAMID LONG (trending up) -----
     if (pctChange >= minPct) {
+      if (netQty < 0) return null; // Do not open Long while Short — close Short first via exit logic
       if (netQty > 0 && Math.abs(netQty) >= maxPyramidQty) return null;
       return { action: 'BUY', isExit: false, reason: 'Trend Follower ' + (netQty > 0 ? 'Pyramid ' : '') + 'Long (+' + pctChange.toFixed(2) + '%)' };
     }
 
     // ----- ENTRY / PYRAMID SHORT (trending down) -----
     if (canShort && pctChange <= -minPct) {
+      if (netQty > 0) return null; // Do not open Short while Long — close Long first via exit logic
       if (netQty < 0 && Math.abs(netQty) >= maxPyramidQty) return null;
       return { action: 'SELL', isExit: false, reason: 'Trend Follower ' + (netQty < 0 ? 'Pyramid ' : '') + 'Short (' + pctChange.toFixed(2) + '%)' };
     }

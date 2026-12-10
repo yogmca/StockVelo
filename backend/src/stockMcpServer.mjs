@@ -224,7 +224,25 @@ export function attachMcpAndAiBot(app, deps) {
     async evaluate_strategy_entry({ symbol, regime, side, ltp, atrPct, vwapSpreadPct, rsi14, adx14, buySellImbalance, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig }) {
       const cfg = loadInstConfig(loadInstConfigFromEnv(), instConfig || {});
       const info = await tools.get_live_quote({ symbol });
-      if (!info.found) return info;
+      if (!info.found) {
+        return {
+          symbol,
+          exchange: 'NSE',
+          ltp: Number(ltp) || 0,
+          vwap: Number(ltp) || 0,
+          ema20: 0,
+          ema50: 0,
+          rsi14: 50,
+          adx14: 0,
+          technicalBias: 'UNKNOWN',
+          action: 'NO_TRADE',
+          confidence: 'LOW',
+          score: 0,
+          reasons: ['Symbol not found in instrument catalog: ' + symbol],
+          institutionalSignals: null,
+          note: 'Symbol lookup failed - cannot evaluate',
+        };
+      }
       const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
       const closes = candles.map((c) => c.close);
       const ema20 = calcEma(closes, 20);
