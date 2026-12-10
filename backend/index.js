@@ -56,10 +56,66 @@ const orderSchema = new mongoose.Schema({
   brokerOrderId: { type: String },
   status: { type: String, default: 'EXECUTED' },
   timestamp: { type: Date, default: Date.now },
+  charges: { type: mongoose.Schema.Types.Mixed, default: {} },
+  totalCharges: { type: Number, default: 0 },
 });
 
 const Order = mongoose.model('Order', orderSchema);
 let memoryOrders = [];
+
+/* ===== Transaction Charges Calculator (Indian Equity) ===== */
+/* All % values are in percent (e.g., 0.025 = 0.025%). GST applied on brokerage + transaction charges. */
+function getEnvPct(key, def) {
+  return Number(process.env[key] || def);
+}
+function getEnvNum(key, def) {
+  return Number(process.env[key] || def);
+}
+
+function calculateTransactionCharges({ side, productType, quantity, price, exchange = 'NSE' }) {
+  const qty = Number(quantity || 0);
+  const px = Number(price || 0);
+  const turnover = qty * px;
+  const isDelivery = String(productType || 'INTRADAY').toUpperCase() === 'DELIVERY';
+  const isBuy = String(side || 'BUY').toUpperCase() === 'BUY';
+
+  // Brokerage: min(per_order, pct * turnover)
+  const brokerage = Math.min(
+    getEnvNum('BROKERAGE_PER_ORDER', 20),
+    (getEnvPct('BROKERAGE_PCT', 0.03) / 100) * turnover
+  );
+
+  // STT: sell side only
+  const sttPct = isDelivery ? getEnvPct('STT_DELIVERY_SELL_PCT', 0.025) : getEnvPct('STT_INTRADAY_SELL_PCT', 0.025);
+  const stt = !isBuy ? (sttPct / 100) * turnover : 0;
+
+  // Exchange transaction charge: both sides
+  const exchCharge = (getEnvPct('EXCHANGE_CHARGE_PCT', 0.003) / 100) * turnover;
+
+  // SEBI turnover fee: both sides
+  const sebiCharge = (getEnvPct('SEBI_CHARGE_PCT', 0.0001) / 100) * turnover;
+
+  // Stamp duty: buy side only
+  const stampPct = isDelivery ? getEnvPct('STAMP_DUTY_DELIVERY_BUY_PCT', 0.015) : getEnvPct('STAMP_DUTY_INTRADAY_BUY_PCT', 0.003);
+  const stampDuty = isBuy ? (stampPct / 100) * turnover : 0;
+
+  // GST: 18% on (brokerage + exchange + sebi)
+  const gst = (getEnvPct('GST_PCT', 18) / 100) * (brokerage + exchCharge + sebiCharge);
+
+  const totalCharges = brokerage + stt + exchCharge + sebiCharge + stampDuty + gst;
+
+  return {
+    turnover,
+    brokerage: Number(brokerage.toFixed(2)),
+    stt: Number(stt.toFixed(2)),
+    exchangeCharge: Number(exchCharge.toFixed(2)),
+    sebiCharge: Number(sebiCharge.toFixed(2)),
+    stampDuty: Number(stampDuty.toFixed(2)),
+    gst: Number(gst.toFixed(2)),
+    totalCharges: Number(totalCharges.toFixed(2)),
+    netTurnover: isBuy ? turnover + totalCharges : turnover - totalCharges,
+  };
+}
 
 const angelProfileSchema = new mongoose.Schema({
   clientId: { type: String, unique: true, required: true },
@@ -87,6 +143,7 @@ const userPositionSchema = new mongoose.Schema({
   avgPrice: { type: Number, default: 0 },
   exitPrice: { type: Number, default: 0 },
   realizedPnL: { type: Number, default: 0 },
+  totalCharges: { type: Number, default: 0 },
   status: { type: String, enum: ['OPEN', 'SQUARED_OFF'], default: 'OPEN' },
   openedAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
@@ -102,6 +159,9 @@ async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradi
   const px = Number(executionPrice || 0);
   const delta = side === 'BUY' ? qty : -qty;
 
+  // Calculate transaction charges for this trade
+  const charges = calculateTransactionCharges({ side, productType: pType, quantity: qty, price: px, exchange });
+
   let pos = dbConnected
     ? await UserPosition.findOne({ clientId: uid, mode, token: String(token), productType: pType, status: 'OPEN' })
     : memoryUserPositions.find((p) => p.clientId === uid && p.mode === mode && p.token === String(token) && p.productType === pType && p.status === 'OPEN') || null;
@@ -111,6 +171,7 @@ async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradi
       clientId: uid, mode, exchange: exchange || 'NSE', symbol, tradingSymbol: tradingSymbol || symbol,
       token: String(token), productType: pType, direction: delta > 0 ? 'LONG' : 'SHORT',
       netQty: delta, avgPrice: px, exitPrice: 0, realizedPnL: 0,
+      totalCharges: charges.totalCharges,
       status: delta === 0 ? 'SQUARED_OFF' : 'OPEN', openedAt: new Date(), updatedAt: new Date(),
     };
     if (dbConnected) return await UserPosition.create(newDoc);
@@ -129,13 +190,18 @@ async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradi
     nextAvg = ((Math.abs(prevQty) * prevAvg) + (Math.abs(delta) * px)) / Math.abs(nextQty);
   } else {
     const closedQty = Math.min(Math.abs(prevQty), Math.abs(delta));
-    realized += prevQty > 0 ? (px - prevAvg) * closedQty : (prevAvg - px) * closedQty;
+    // Gross PnL from price difference
+    const grossPnL = prevQty > 0 ? (px - prevAvg) * closedQty : (prevAvg - px) * closedQty;
+    // Deduct transaction charges on the closed portion (pro-rated)
+    const chargeOnClosed = charges.totalCharges * (closedQty / qty);
+    realized += grossPnL - chargeOnClosed;
     if (nextQty !== 0 && Math.sign(nextQty) !== Math.sign(prevQty)) nextAvg = px;
   }
 
   pos.netQty = nextQty;
   pos.avgPrice = Number(nextAvg.toFixed(2));
   pos.realizedPnL = Number(realized.toFixed(2));
+  pos.totalCharges = Number((Number(pos.totalCharges || 0) + charges.totalCharges).toFixed(2));
   pos.updatedAt = new Date();
 
   if (nextQty === 0) {
@@ -206,6 +272,8 @@ app.post('/api/orders', async (req, res) => {
       brokerOrderId,
       status: 'EXECUTED',
       timestamp: new Date(),
+      charges: calculateTransactionCharges({ side, productType: productType || 'INTRADAY', quantity: Number(quantity), price: Number(price), exchange: exchange || 'NSE' }),
+      totalCharges: calculateTransactionCharges({ side, productType: productType || 'INTRADAY', quantity: Number(quantity), price: Number(price), exchange: exchange || 'NSE' }).totalCharges,
     };
 
     const clientId = req.headers['x-client-id'] || req.body?.clientId || process.env.ANGEL_CLIENT_ID || 'default_user';
