@@ -273,7 +273,7 @@ export function attachMcpAndAiBot(app, deps) {
       /* ===== Institutional Money Signals (gracefully fetched if not provided) ===== */
       let instData = null;
       try {
-        if (deliveryPct == null || fiiHoldingPct == null || rupeeTurnoverCr == null) {
+        if (info.exchange !== "MCX" && (deliveryPct == null || fiiHoldingPct == null || rupeeTurnoverCr == null)) {
           const [delivery, holding] = await Promise.all([
             tools.get_delivery_percentage({ symbol }).catch(() => null),
             tools.get_institutional_holding({ symbol }).catch(() => null),
