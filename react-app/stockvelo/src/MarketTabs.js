@@ -248,7 +248,7 @@ export function PositionsTab({
               h("div", { style: { fontSize: 12, color: "#555", marginTop: 4 } },
                 "Avg: ₹" + pos.avgPrice.toFixed(2) + " | LTP: ₹" + pos.ltp.toFixed(2) + " | Value: ₹" + pos.currentValue.toFixed(2) + " | P&L: ",
                 h("strong", { style: { color: pos.totalPnL >= 0 ? "#0f766e" : "#c62828" } },
-                  "₹" + pos.totalPnL.toFixed(2) + " (" + (pos.investedValue > 0 ? ((pos.totalPnL / pos.investedValue) * 100).toFixed(2) : (pos.totalPnL !== 0 ? (pos.totalPnL > 0 ? "+∞" : "-∞") : "0.00") + "%)"
+                  "₹" + pos.totalPnL.toFixed(2) + " (" + (pos.investedValue > 0 ? ((pos.totalPnL / pos.investedValue) * 100).toFixed(2) : (pos.totalPnL !== 0 ? (pos.totalPnL > 0 ? "+∞" : "-∞") : "0.00")) + "%)"
                 )
               )
             ),
