@@ -515,12 +515,30 @@ export function attachMcpAndAiBot(app, deps) {
     },
 
     async recommend_position_size({ symbol, ltp, atrPct, totalCapital, maxCapitalPerTrade, openPositions, riskPerTradePct = 1.0 }) {
-      const info = await tools.get_live_quote({ symbol });
-      if (!info.found) return info;
-      const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
-      const closes = candles.map((c) => c.close);
-      const atr14 = tools.calcATR(closes, 14);
-      const ltpVal = ltp || info.quote?.ltp || closes[closes.length - 1] || 0;
+      let info = { found: false };
+      try { info = await tools.get_live_quote({ symbol }); } catch {}
+      if (!info.found && !ltp) return info;
+      if (!global._evalCandleCache) global._evalCandleCache = new Map();
+      const cacheKey = String(info.token || symbol);
+      const cached = global._evalCandleCache.get(cacheKey);
+      let closes = [];
+      if (cached && (Date.now() - cached.ts) < 30000) {
+        closes = cached.closes;
+      } else if (info.token) {
+        try {
+          const rawCandles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
+          if (Array.isArray(rawCandles) && rawCandles.length > 0) {
+            closes = rawCandles.map((c) => Number(c.close || 0)).filter((v) => v > 0);
+            global._evalCandleCache.set(cacheKey, { ts: Date.now(), closes });
+          } else if (cached) {
+            closes = cached.closes;
+          }
+        } catch {
+          if (cached) closes = cached.closes;
+        }
+      }
+      const atr14 = closes.length >= 15 && typeof tools.calcATR === "function" ? tools.calcATR(closes, 14) : 0;
+      const ltpVal = Number(ltp || info.quote?.ltp || closes[closes.length - 1] || 0);
       const actualAtrPct = atrPct || (atr14 > 0 && ltpVal > 0 ? (atr14 / ltpVal) * 100 : 1.5);
       const riskAmount = totalCapital * (riskPerTradePct / 100);
       const stopDistance = ltpVal * (actualAtrPct / 100) * 1.5;
