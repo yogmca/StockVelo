@@ -660,7 +660,12 @@ let reservedOpenCount = openPositions.length;
   }
   aiRecommendedRegime = aiRegimeRef.current.regime || strategyType;
 
-  for (const token of algoConfig.selectedTokens) {
+  // Filter selectedTokens to only those present in instruments (avoid stale IDs from localStorage/scanner)
+  const tradableTokens = algoConfig.selectedTokens.filter(
+    (t) => instrumentByToken.has(String(t)) && instrumentByToken.get(String(t))?.tradable !== false
+  );
+
+  for (const token of tradableTokens) {
     if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) { appendAlgoLog("Skip " + token + ": in-flight or cooldown", "INFO"); continue; }
     const inst = instrumentByToken.get(token);
     if (!inst || !inst.tradable) { appendAlgoLog("Skip " + token + ": not in instrument list or not tradable", "INFO"); continue; }
@@ -888,6 +893,10 @@ let reservedOpenCount = openPositions.length;
             tradable: true,
             fallbackPrice: c.quote?.ltp || 0,
           }));
+        setAlgoConfig((prev) => {
+          const allTokens = new Set([...prev.selectedTokens, ...added.map((c) => c.token)]);
+          return { ...prev, selectedTokens: Array.from(allTokens) };
+        });
         return [...added, ...prev].slice(0, 120);
       });
       setLiveTicks((prev) => {
@@ -927,6 +936,10 @@ let reservedOpenCount = openPositions.length;
         });
         const merged = [...added, ...prev];
         if (isLive && added.length > 0) syncWatchlistWithBackend(merged);
+        setAlgoConfig((prev) => {
+          const allTokens = new Set([...prev.selectedTokens, ...added.map((c) => c.token)]);
+          return { ...prev, selectedTokens: Array.from(allTokens) };
+        });
         return merged;
       });
 
