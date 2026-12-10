@@ -243,13 +243,30 @@ export function attachMcpAndAiBot(app, deps) {
           note: 'Symbol lookup failed - cannot evaluate',
         };
       }
-      const candles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
-      const closes = candles.map((c) => c.close);
-      const ema20 = calcEma(closes, 20);
-      const ema50 = calcEma(closes, 50);
-      const rsi = calcRsi(closes, 14);
-      const adx = tools.calcADX(closes, 14);
-      const ltpVal = ltp || info.quote?.ltp || closes[closes.length - 1] || 0;
+      if (!global._evalCandleCache) global._evalCandleCache = new Map();
+      const cacheKey = String(info.token);
+      const cached = global._evalCandleCache.get(cacheKey);
+      let closes = [];
+      if (cached && (Date.now() - cached.ts) < 30000) {
+        closes = cached.closes;
+      } else {
+        try {
+          const rawCandles = await fetchSmartApiCandles(info.token, 'FIVE_MINUTE', 50, null, info.exchange);
+          if (Array.isArray(rawCandles) && rawCandles.length > 0) {
+            closes = rawCandles.map((c) => Number(c.close || 0)).filter((v) => v > 0);
+            global._evalCandleCache.set(cacheKey, { ts: Date.now(), closes });
+          } else if (cached) {
+            closes = cached.closes;
+          }
+        } catch {
+          if (cached) closes = cached.closes;
+        }
+      }
+      const ltpVal = Number(ltp || info.quote?.ltp || closes[closes.length - 1] || 0);
+      const ema20 = closes.length >= 20 ? calcEma(closes, 20) : ltpVal;
+      const ema50 = closes.length >= 50 ? calcEma(closes, 50) : ema20;
+      const rsi = closes.length >= 15 ? calcRsi(closes, 14) : (Number(rsi14) || 50);
+      const adx = closes.length >= 15 && typeof tools.calcADX === "function" ? tools.calcADX(closes, 14) : (Number(adx14) || 20);
       const vwap = info.quote?.vwap || ltpVal;
       const volRatio = info.quote?.volRatio ?? 1.0;
 
