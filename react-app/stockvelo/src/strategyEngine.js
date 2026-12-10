@@ -293,10 +293,19 @@ export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = '
   const confidence = score >= 60 ? 'HIGH' : score >= 40 ? 'MEDIUM' : 'LOW';
   const shouldTrade = score >= 60;
 
+  // Build a human-readable rejection reason when not tradeable
+  let reason = 'Weak setup';
+  if (shouldTrade) {
+    reason = 'Score ' + score + '/100 — ' + reasons.join(', ');
+  } else if (reasons.length > 0) {
+    reason = 'Score ' + score + '/100 — ' + reasons.join(', ');
+  }
+
   return {
     score,
     confidence,
     shouldTrade,
+    reason,
     reasons: reasons.length > 0 ? reasons : ['Weak setup'],
     vwapSpreadPct,
     emaAlignment,
