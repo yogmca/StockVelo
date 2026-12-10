@@ -456,18 +456,48 @@ else alert('Order Error: ' + err.message);
 return false;
 } finally { if (!isAuto) setSubmitting(false); }
 }, [instrumentByToken, orders, tradingMode, productType, getStockPrice, appendAlgoLog]);
-  // ===== Transaction Charges Calculator (Angel One / SmartAPI paper trading) =====
-  function calculateTransactionCharges(side, quantity, price) {
-    const orderValue = quantity * price;
-    const brokerage = 20;
-    const stt = side === "SELL" ? orderValue * 0.00025 : 0;
-    const exchangeCharges = orderValue * 0.0000345;
-    const sebiCharges = orderValue * 0.000001;
-    const stampDuty = side === "BUY" ? orderValue * 0.00003 : 0;
-    const gst = (brokerage + exchangeCharges + sebiCharges) * 0.18;
-    const total = brokerage + stt + exchangeCharges + sebiCharges + stampDuty + gst;
-    return { brokerage, stt, exchange: exchangeCharges, sebi: sebiCharges, stampDuty, gst, total };
+  // ===== Transaction Charges Calculator (Angel One Equity - matches backend) =====
+// Delivery: STT 0.10% both sides, Brokerage ₹0, Stamp Duty 0.015% buy only
+// Intraday: STT 0.025% sell only, Brokerage min(₹20, 0.03%), Stamp Duty 0.003% buy only
+function calculateTransactionCharges(side, quantity, price, productType = 'DELIVERY') {
+  const orderValue = quantity * price;
+  const isDelivery = String(productType || 'DELIVERY').toUpperCase() === 'DELIVERY';
+  const isBuy = String(side || 'BUY').toUpperCase() === 'BUY';
+
+  // Brokerage: ₹0 on Equity Delivery; Intraday min(₹20, 0.03%)
+  let brokerage = 0;
+  if (!isDelivery) {
+    brokerage = Math.min(20, orderValue * 0.0003);
   }
+
+  // STT: Delivery 0.10% both sides; Intraday 0.025% sell only
+  let sttPct = 0;
+  if (isDelivery) {
+    sttPct = 0.0010; // 0.10%
+  } else if (!isBuy) {
+    sttPct = 0.00025; // 0.025% sell only
+  }
+  const stt = orderValue * sttPct;
+
+  // Exchange transaction charge: ~0.003% both sides
+  const exchangeCharges = orderValue * 0.00003;
+
+  // SEBI charges: ~0.0001% both sides
+  const sebiCharges = orderValue * 0.000001;
+
+  // Stamp Duty: buy side only; Delivery 0.015%, Intraday 0.003%
+  let stampPct = 0;
+  if (isBuy) {
+    stampPct = isDelivery ? 0.00015 : 0.00003; // 0.015% or 0.003%
+  }
+  const stampDuty = orderValue * stampPct;
+
+  // GST: 18% on (brokerage + exchange + sebi)
+  const gst = (brokerage + exchangeCharges + sebiCharges) * 0.18;
+
+  const total = brokerage + stt + exchangeCharges + sebiCharges + stampDuty + gst;
+  return { brokerage, stt, exchange: exchangeCharges, sebi: sebiCharges, stampDuty, gst, total };
+}
 
 const positions = useMemo(() => {
     const map = {};
@@ -475,7 +505,7 @@ const positions = useMemo(() => {
       if (o.status !== "EXECUTED") return;
       const prod = (o.productType || "DELIVERY").toUpperCase();
       const key = o.token + "_" + prod;
-      const orderCharges = calculateTransactionCharges(o.side, o.quantity, o.executionPrice);
+      const orderCharges = calculateTransactionCharges(o.side, o.quantity, o.executionPrice, o.productType);
       const cur = map[key] || {
         key,
         token: o.token,
