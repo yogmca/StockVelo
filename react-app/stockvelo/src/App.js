@@ -1033,9 +1033,15 @@ let reservedOpenCount = openPositions.length;
   }, [algoEnabled, autoScanEnabled, runAutoMarketScan]);
 
   
-  // 3:12 PM IST Automatic Intraday Square-Off Safeguard (closes only INTRADAY positions)
+  // 3:12 PM IST (NSE) & 11:15 PM IST (MCX Evening) Automatic Intraday Square-Off Safeguards
   const squaredOffDateRef = useRef("");
+  const mcxSquaredOffDateRef = useRef("");
   useEffect(() => {
+    const MCX_SET = new Set(["GOLD", "GOLDM", "GOLDTEN", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "LEAD", "ALUMINIUM", "CRUDEOIL", "NATURALGAS"]);
+    const isMcxPos = (p) => {
+      const inst = instrumentByToken.get(String(p.token));
+      return inst?.exchange === "MCX" || MCX_SET.has(String(p.symbol || "").toUpperCase());
+    };
     const timer = setInterval(() => {
       const intradayOpen = openPositions.filter((p) => p.productType === "INTRADAY");
       if (!intradayOpen.length) return;
@@ -1043,22 +1049,43 @@ let reservedOpenCount = openPositions.length;
       const hh = istNow.getHours();
       const mm = istNow.getMinutes();
       const dayKey = istNow.toDateString();
+
       if ((hh === 15 && mm >= 12 && mm <= 25) && squaredOffDateRef.current !== dayKey) {
-        squaredOffDateRef.current = dayKey;
-        appendAlgoLog("3:12 PM IST Intraday Cutoff — Squaring off " + intradayOpen.length + " INTRADAY positions!", "SELL");
-        intradayOpen.forEach((pos) => {
-          executeOrder({
-            token: pos.token,
-            side: pos.netQty > 0 ? "SELL" : "BUY",
-            quantity: Math.abs(pos.netQty),
-            product: "INTRADAY",
-            isAuto: true,
+        const nseOpen = intradayOpen.filter((p) => !isMcxPos(p));
+        if (nseOpen.length > 0) {
+          squaredOffDateRef.current = dayKey;
+          appendAlgoLog("3:12 PM IST NSE Intraday Cutoff — Squaring off " + nseOpen.length + " NSE INTRADAY positions!", "SELL");
+          nseOpen.forEach((pos) => {
+            executeOrder({
+              token: pos.token,
+              side: pos.netQty > 0 ? "SELL" : "BUY",
+              quantity: Math.abs(pos.netQty),
+              product: "INTRADAY",
+              isAuto: true,
+            });
           });
-        });
+        }
+      }
+
+      if ((hh === 23 && mm >= 15 && mm <= 28) && mcxSquaredOffDateRef.current !== dayKey) {
+        const mcxOpen = intradayOpen.filter((p) => isMcxPos(p));
+        if (mcxOpen.length > 0) {
+          mcxSquaredOffDateRef.current = dayKey;
+          appendAlgoLog("11:15 PM IST MCX Evening Cutoff — Squaring off " + mcxOpen.length + " MCX INTRADAY positions!", "SELL");
+          mcxOpen.forEach((pos) => {
+            executeOrder({
+              token: pos.token,
+              side: pos.netQty > 0 ? "SELL" : "BUY",
+              quantity: Math.abs(pos.netQty),
+              product: "INTRADAY",
+              isAuto: true,
+            });
+          });
+        }
       }
     }, 15000);
     return () => clearInterval(timer);
-  }, [openPositions, executeOrder, appendAlgoLog]);
+  }, [openPositions, executeOrder, appendAlgoLog, instrumentByToken]);
 
   const simulateRegimeTick = (mode) => {
     const tradableTokens = instruments.filter((i) => i.tradable && i.token !== "99926000").slice(0, 8).map((i) => i.token);
