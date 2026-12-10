@@ -197,10 +197,10 @@ export default function StrategyTab({
         h("span", null, "AI Position Sizing: ", h("strong", null, (aiBrain.learnedAdjustments.sizeMultiplier * 100).toFixed(0) + "%")),
         h("span", null, "Streak: ", h("strong", null, aiBrain.winStreak > 0 ? aiBrain.winStreak + "W" : aiBrain.lossStreak > 0 ? aiBrain.lossStreak + "L" : "0"))
       ),
-      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", alignItems: "stretch", gap: 8 } },
+      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", alignItems: "stretch", gap: 8 } },
         Object.entries(aiBrain.regimeStats).map(([name, s]) =>
           h("div", { key: name, style: { background: "#fff", padding: 8, borderRadius: 4, border: "1px solid #ddd" } },
-            h("div", { style: { fontWeight: 700, fontSize: 11, lineHeight: 1.25, marginBottom: 3 } }, name.replace(/_/g, " ")),
+            h("div", { style: { fontWeight: 700, fontSize: 11, lineHeight: 1.25, marginBottom: 3 } }, (name === "AI_AUTO_ADAPTIVE" ? "AI ADAPTIVE BRAIN" : name.replace(/_/g, " "))),
             h("div", null, "Trades: " + s.trades + " | Win: " + (s.trades > 0 ? Math.round((s.wins / s.trades) * 100) : 0) + "% | Weight: " + s.weight + "x"),
             h("div", { style: { color: s.netPnL >= 0 ? "#0f766e" : "#c62828", fontWeight: 600 } }, "Net P&L: ₹" + s.netPnL.toFixed(2))
           )

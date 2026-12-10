@@ -3,6 +3,8 @@ const API_BASE = 'http://localhost:4000';
 
 const DEFAULT_BRAIN_STATE = {
   regimeStats: {
+    AI_AUTO_ADAPTIVE: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
+    TREND_FOLLOWER: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
     TOP_RISING_REVERSAL: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
     VWAP_PULLBACK: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
     ORB: { trades: 0, wins: 0, netPnL: 0, weight: 1.0 },
@@ -127,7 +129,7 @@ export function getAdaptedConfig(baseConfig, brain, marketContext = {}) {
   };
 }
 
-export function recordTradeOutcome(brain, { symbol, regime, realizedPnL, reason }) {
+export function recordTradeOutcome(brain, { symbol, regime, strategyMode, realizedPnL, reason }) {
   const next = mergeBrainState(brain);
   const key = next.regimeStats[regime] ? regime : 'TOP_RISING_REVERSAL';
   const stat = next.regimeStats[key];
@@ -138,6 +140,13 @@ export function recordTradeOutcome(brain, { symbol, regime, realizedPnL, reason 
   stat.netPnL = Number((stat.netPnL + realizedPnL).toFixed(2));
   const winRate = stat.wins / stat.trades;
   stat.weight = Number(Math.min(1.8, Math.max(0.4, 0.5 + winRate)).toFixed(2));
+  if (strategyMode === "AI_AUTO_ADAPTIVE" && key !== "AI_AUTO_ADAPTIVE" && next.regimeStats.AI_AUTO_ADAPTIVE) {
+    const aiStat = next.regimeStats.AI_AUTO_ADAPTIVE;
+    aiStat.trades += 1;
+    if (isWin) aiStat.wins += 1;
+    aiStat.netPnL = Number((aiStat.netPnL + realizedPnL).toFixed(2));
+    aiStat.weight = Number(Math.min(1.8, Math.max(0.4, 0.5 + (aiStat.wins / aiStat.trades))).toFixed(2));
+  }
 
   let note = '';
   if (isWin) {
