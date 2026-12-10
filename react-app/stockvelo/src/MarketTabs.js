@@ -215,11 +215,15 @@ export function PositionsTab({
           card("Intraday Unrealized P&L", fmt(intraUnreal), col(intraUnreal)),
           card("Intraday Net P&L", fmt(intraNet), col(intraNet))
         ),
-        h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 } },
-          card("Total Unrealized P&L", fmt(totalUnrealizedPnL), col(totalUnrealizedPnL)),
-          card("Total Realized P&L", fmt(totalRealizedPnL), col(totalRealizedPnL)),
-          card("Total Combined Net P&L", fmt(totalPnL), col(totalPnL))
-        )
+        (() => {
+          const estCharges = Math.max(0, (totalRealizedPnL + totalUnrealizedPnL) - totalPnL);
+          return h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 } },
+            card("Total Unrealized P&L", fmt(totalUnrealizedPnL), col(totalUnrealizedPnL)),
+            card("Total Realized P&L", fmt(totalRealizedPnL), col(totalRealizedPnL)),
+            card("Est. Angel One Charges", "-₹" + estCharges.toFixed(2), "#b45309"),
+            card("Total Combined Net P&L", fmt(totalPnL), col(totalPnL))
+          );
+        })()
       );
     })(),
     filteredPositions.length === 0
@@ -248,7 +252,7 @@ export function PositionsTab({
               h("div", { style: { fontSize: 12, color: "#555", marginTop: 4 } },
                 "Avg: ₹" + pos.avgPrice.toFixed(2) + " | LTP: ₹" + pos.ltp.toFixed(2) + " | Value: ₹" + pos.currentValue.toFixed(2) + " | P&L: ",
                 h("strong", { style: { color: pos.totalPnL >= 0 ? "#0f766e" : "#c62828" } },
-                  "₹" + pos.totalPnL.toFixed(2) + " (" + (pos.investedValue > 0 ? ((pos.totalPnL / pos.investedValue) * 100).toFixed(2) : (pos.totalPnL !== 0 ? (pos.totalPnL > 0 ? "+∞" : "-∞") : "0.00")) + "%)"
+                  "₹" + pos.totalPnL.toFixed(2) + (pos.netQty === 0 ? " (Realized)" : " (" + (pos.investedValue > 0 ? ((pos.totalPnL / pos.investedValue) * 100).toFixed(2) : "0.00") + "%)")
                 )
               )
             ),
