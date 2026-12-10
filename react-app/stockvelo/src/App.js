@@ -661,12 +661,12 @@ let reservedOpenCount = openPositions.length;
   aiRecommendedRegime = aiRegimeRef.current.regime || strategyType;
 
   for (const token of algoConfig.selectedTokens) {
-    if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) continue;
+    if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) { appendAlgoLog("Skip " + token + ": in-flight or cooldown", "INFO"); continue; }
     const inst = instrumentByToken.get(token);
-    if (!inst || !inst.tradable) continue;
+    if (!inst || !inst.tradable) { appendAlgoLog("Skip " + token + ": not in instrument list or not tradable", "INFO"); continue; }
     const tick = liveTicks[token];
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
-    if (!ind.ltp || ind.ltp <= 0) continue;
+    if (!ind.ltp || ind.ltp <= 0) { appendAlgoLog("Skip " + inst.symbol + ": no live price data (add to watchlist)", "INFO"); continue; }
     const pos = openByToken.get(token);
     const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
     const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
@@ -694,7 +694,7 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    if (!tradeScore.shouldTrade) continue;
+    if (!tradeScore.shouldTrade) { appendAlgoLog("Skip " + inst.symbol + ": trade score reject (" + tradeScore.reason + ")", "INFO"); continue; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
@@ -703,7 +703,7 @@ let reservedOpenCount = openPositions.length;
         : (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext)))
       : strategyType;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
-    if (!signal) continue;
+    if (!signal) { appendAlgoLog("Skip " + inst.symbol + ": no strategy signal", "INFO"); continue; }
 
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
     if (signal.action && signal.action !== "EXIT") {
@@ -738,16 +738,17 @@ let reservedOpenCount = openPositions.length;
     }
 
     if (!signal.isExit) {
-      if (ind.ltp < 20) continue;
-      if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) continue;
-      if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) continue;
+      if (ind.ltp < 20) { appendAlgoLog("Skip " + inst.symbol + ": LTP < ₹20", "INFO"); continue; }
+      if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) { appendAlgoLog("Skip " + inst.symbol + ": already in position for non-trend regime", "INFO"); continue; }
+      if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) { appendAlgoLog("Skip " + inst.symbol + ": max open positions (" + algoConfig.maxOpenPositions + ") reached", "INFO"); continue; }
       const deployedCapital = reservedCapital;
-      if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) continue;
+      if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) { appendAlgoLog("Skip " + inst.symbol + ": capital cap exceeded", "INFO"); continue; }
 
         // Professional: Sector diversification — max 40% capital in one sector
         const instSector = inst.exchange || 'NSE';
         const sectorCapital = sectorExposure[instSector] || 0;
         if (sectorCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000) * 0.4) {
+          appendAlgoLog("Skip " + inst.symbol + ": sector exposure limit reached", "INFO");
           continue;
         }
       }
@@ -778,13 +779,16 @@ let reservedOpenCount = openPositions.length;
         console.error("AI position size error:", err.message);
       }
     }
-    if (qty < 1) continue;
+    if (qty < 1) { appendAlgoLog("Skip " + inst.symbol + ": qty < 1 (calculated qty=" + qty + ")", "INFO"); continue; }
     if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
 
     inFlightTokensRef.current.add(token);
     cooldownUntilRef.current[token] = Date.now() + 8000;
     appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
-    await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
+    const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
+    if (!orderResult) {
+      appendAlgoLog("Order REJECTED: " + inst.symbol + " qty=" + qty, "ERROR");
+    }
 
     if (!signal.isExit) {
       activeRegimeByTokenRef.current[token] = chosenRegime;
