@@ -167,6 +167,7 @@ function App() {
     targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
     portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
     trendMinPctChange: 0.5, trendTargetPct: 1.0, trendTrailPct: 0.8, trendReEntryPct: 0.3, trendMaxPyramid: 3,
+    maxDailyTrades: 20, maxConsecutiveLosses: 3,
   }, ...saved } : {
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
@@ -194,6 +195,9 @@ function App() {
   const inFlightTokensRef = useRef(new Set());
   const aiRegimeRef = useRef({ lastCall: 0, regime: null, confidence: 0 });
   const lastLogByToken = useRef({}); // token -> last logged skip message (dedup)
+  const dailyTradeCountRef = useRef(0);
+  const consecutiveLossRef = useRef(0);
+  const lastTradeDateRef = useRef("");
 
   // Only log a skip message for a token if the reason changed (prevents log spam)
   function logSkip(token, symbol, msg, type = 'INFO') {
@@ -705,7 +709,25 @@ let reservedOpenCount = openPositions.length;
       // Do NOT return — let individual stocks be evaluated anyway
     }
 
-    // ===== Professional: Stock scoring — skip low-quality setups =====
+    // ===== Daily trade limit & consecutive loss cooldown =====
+    const maxDailyTrades = Number(algoConfig.maxDailyTrades || 20);
+    const maxConsecutiveLosses = Number(algoConfig.maxConsecutiveLosses || 3);
+    if (dailyTradeCountRef.current >= maxDailyTrades) {
+      const limitMsg = 'Daily trade limit (' + maxDailyTrades + ') reached — pausing new entries';
+      const last = lastLogByToken.current['DAILY_LIMIT'];
+      if (last !== limitMsg) {
+        lastLogByToken.current['DAILY_LIMIT'] = limitMsg;
+        appendAlgoLog(limitMsg, 'WARN');
+      }
+    } else if (consecutiveLossRef.current >= maxConsecutiveLosses) {
+      const lossMsg = 'Consecutive loss pause (' + consecutiveLossRef.current + ' losses) — pausing new entries';
+      const last = lastLogByToken.current['LOSS_PAUSE'];
+      if (last !== lossMsg) {
+        lastLogByToken.current['LOSS_PAUSE'] = lossMsg;
+        appendAlgoLog(lossMsg, 'WARN');
+      }
+    } else {
+      // ===== Professional: Stock scoring — skip low-quality setups =====
     const tradeScore = scoreTradeSetup({
       strategyType: strategyType,
       ind,
@@ -806,7 +828,9 @@ let reservedOpenCount = openPositions.length;
     cooldownUntilRef.current[token] = Date.now() + 8000;
     appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
     const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
-    if (!orderResult) {
+    if (orderResult) {
+      dailyTradeCountRef.current += 1;
+    } else {
       appendAlgoLog("Order REJECTED: " + inst.symbol + " qty=" + qty, "ERROR");
     }
 
@@ -814,10 +838,16 @@ let reservedOpenCount = openPositions.length;
       activeRegimeByTokenRef.current[token] = chosenRegime;
     }
 
-    if (signal.isExit) {
-      const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
-      setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason, marketContext }));
-      delete peakPriceByTokenRef.current[token];
+      if (signal.isExit) {
+        const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
+        setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason, marketContext }));
+        if (realized < 0) {
+          consecutiveLossRef.current += 1;
+          appendAlgoLog("Loss #" + consecutiveLossRef.current + " on " + inst.symbol + " (₹" + realized.toFixed(2) + ")", "WARN");
+        } else {
+          consecutiveLossRef.current = 0;
+        }
+        delete peakPriceByTokenRef.current[token];
       if (signal.reverseTo && productType === "INTRADAY") {
         const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
         if (revQty >= 1) {
@@ -849,6 +879,8 @@ let reservedOpenCount = openPositions.length;
         }
       }
     }
+
+    } // end of else (daily trade limit & loss cooldown check)
 
     inFlightTokensRef.current.delete(token);
   }
