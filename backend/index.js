@@ -303,6 +303,66 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
+
+// Archived Closed / Squared-Off Positions Schema (Intraday & Delivery)
+const closedPositionSchema = new mongoose.Schema({
+  archiveKey: { type: String, unique: true, required: true },
+  mode: { type: String, enum: ["PAPER", "LIVE"], required: true },
+  productType: { type: String, enum: ["INTRADAY", "DELIVERY"], required: true },
+  symbol: { type: String, required: true },
+  token: { type: String, required: true },
+  avgPrice: { type: Number, default: 0 },
+  exitPrice: { type: Number, default: 0 },
+  realizedPnL: { type: Number, default: 0 },
+  closedDate: { type: String, required: true },
+  closedTime: { type: String, default: "" },
+  closedAt: { type: Date, default: Date.now },
+});
+const ClosedPosition = mongoose.model("ClosedPosition", closedPositionSchema);
+let memoryClosedPositions = [];
+
+app.get("/api/closed-positions", async (req, res) => {
+  try {
+    const mode = String(req.query.mode || "PAPER").toUpperCase();
+    const query = { mode };
+    if (req.query.date && req.query.date !== "ALL") query.closedDate = String(req.query.date);
+    if (req.query.productType && req.query.productType !== "ALL") query.productType = String(req.query.productType).toUpperCase();
+    if (dbConnected) {
+      const items = await ClosedPosition.find(query).sort({ closedAt: -1 }).limit(300).lean();
+      return res.json({ success: true, items });
+    }
+    const items = memoryClosedPositions.filter((c) =>
+      c.mode === mode &&
+      (!query.closedDate || c.closedDate === query.closedDate) &&
+      (!query.productType || c.productType === query.productType)
+    );
+    res.json({ success: true, items });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/api/closed-positions/sync", async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    for (const item of items) {
+      if (!item || !item.archiveKey) continue;
+      if (dbConnected) {
+        await ClosedPosition.updateOne(
+          { archiveKey: item.archiveKey },
+          { $setOnInsert: { ...item, closedAt: new Date() } },
+          { upsert: true }
+        );
+      } else if (!memoryClosedPositions.some((m) => m.archiveKey === item.archiveKey)) {
+        memoryClosedPositions.unshift({ ...item, closedAt: new Date() });
+      }
+    }
+    res.json({ success: true, synced: items.length });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 app.delete('/api/orders/paper', async (req, res) => {
   try {
     if (dbConnected) {

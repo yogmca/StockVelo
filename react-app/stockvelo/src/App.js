@@ -4,7 +4,7 @@ import { computeIndicators, evaluateStrategySignal, scoreTradeSetup } from './st
 import { loadAiBrain, fetchCloudAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome, scoreMarketCondition } from './aiStrategyBrain';
 import StrategyTab from './StrategyTab';
 import AiChatTab from './AiChatTab';
-import { HomeTab, WatchlistTab, TradeTab, PositionsTab, HistoryTab } from './MarketTabs';
+import { HomeTab, WatchlistTab, TradeTab, PositionsTab, BackupTab, HistoryTab } from './MarketTabs';
 
 const h = React.createElement;
 
@@ -791,10 +791,11 @@ let reservedOpenCount = openPositions.length;
       const deployedCapital = reservedCapital;
       if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) { logSkip(token, inst.symbol, "capital cap exceeded"); continue; }
 
-        // Professional: Sector diversification — max 40% capital in one sector
-        const instSector = inst.exchange || 'NSE';
+        // Sector diversification — group by true sector/symbol (never treat all of NSE as 1 sector)
+        const instSector = inst.sector || inst.industry || inst.symbol || token;
         const sectorCapital = sectorExposure[instSector] || 0;
-        if (sectorCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000) * 0.4) {
+        const sectorCapRatio = (typeof aiScore !== "undefined" && aiScore >= 80) ? 0.6 : 0.4;
+        if (sectorCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000) * sectorCapRatio) {
           logSkip(token, inst.symbol, "sector exposure limit reached");
           continue;
         }
@@ -1147,10 +1148,58 @@ setOrders(new Array());
     }
   }, [angelAuthToken]);
   useEffect(() => { refreshLiveHoldings(); }, [refreshLiveHoldings]);
+  const [closedArchive, setClosedArchive] = useState([]);
+  useEffect(() => {
+    fetch(API_BASE + "/api/closed-positions?mode=" + tradingMode)
+      .then((r) => r.json())
+      .then((d) => { if (d && d.success && Array.isArray(d.items)) setClosedArchive(d.items); })
+      .catch(() => {});
+  }, [tradingMode]);
+
+  useEffect(() => {
+    const closedNow = positions.filter((p) => p.netQty === 0 && (Math.abs(p.realizedPnL || 0) > 0 || p.avgPrice > 0));
+    if (!closedNow.length) return;
+    const istDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const istTime = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+    const toSync = [];
+    setClosedArchive((prev) => {
+      const seen = new Set(prev.map((x) => x.archiveKey));
+      let next = prev;
+      closedNow.forEach((p) => {
+        const key = tradingMode + "_" + p.productType + "_" + p.token + "_" + istDate + "_" + Number(p.realizedPnL || 0).toFixed(2);
+        if (!seen.has(key)) {
+          seen.add(key);
+          const rec = {
+            archiveKey: key,
+            mode: tradingMode,
+            productType: p.productType,
+            symbol: p.symbol,
+            token: String(p.token),
+            avgPrice: Number(p.avgPrice || 0),
+            exitPrice: Number(p.ltp || p.avgPrice || 0),
+            realizedPnL: Number(p.realizedPnL || 0),
+            closedDate: istDate,
+            closedTime: istTime,
+          };
+          toSync.push(rec);
+          next = [rec, ...next];
+        }
+      });
+      return next;
+    });
+    if (toSync.length > 0) {
+      fetch(API_BASE + "/api/closed-positions/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: toSync }),
+      }).catch(() => {});
+    }
+  }, [positions, tradingMode]);
 const visibleInstruments = useMemo(() => instruments.slice(0, visibleCount), [instruments, visibleCount]);
 const tabs = [
 { id: 'home', label: 'Home' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'trade', label: 'Trade' },
 { id: 'positions', label: 'Positions (' + openPositions.length + ')' },
+{ id: 'backup', label: 'Backup (' + closedArchive.length + ')' },
 { id: 'strategy', label: algoEnabled ? 'Auto Strategy [ON]' : 'Auto Strategy' },
 { id: 'ai', label: 'AI Assistant' },
     { id: 'history', label: 'History' },
@@ -1240,6 +1289,7 @@ tab === 'home' && h(HomeTab, { visibleInstruments, instruments, liveTicks, getSt
 tab === 'watchlist' && h(WatchlistTab, { visibleInstruments, instruments, getStockPrice, removeInstrument, scrollContainerRef, sentinelRef, searchProps }),
 tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instruments, getStockPrice, selectedToken, setSelectedToken, orderType, setOrderType, tradeQty, setTradeQty, limitPrice, setLimitPrice, submitting, executeOrder, searchProps, marketSector, setMarketSector, loadSectorPresets, liveHoldings, holdingsLoading, refreshLiveHoldings, liveTicks }),
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
+tab === 'backup' && h(BackupTab, { tradingMode, closedArchive }),
 tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, premarketBrief, setPremarketBrief: (val) => { setPremarketBrief(val); try { sessionStorage.setItem('sv_premarket_brief', JSON.stringify(val)); } catch {} }, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()), onLoadCatalystStocks: (cats) => { const valid = (cats || []).filter((c) => c && c.token); if (!valid.length) return; setInstruments((prev) => { const seen = new Set(prev.map((p) => String(p.token))); const add = valid.filter((c) => !seen.has(String(c.token))).map((c) => ({ ...c, fallbackPrice: c.quote?.ltp || 0 })); return [...add, ...prev]; }); setAlgoConfig((prev) => ({ ...prev, selectedTokens: Array.from(new Set([...valid.map((c) => String(c.token)), ...(prev.selectedTokens || [])])).slice(0, 20) })); syncWatchlistWithBackend(valid); appendAlgoLog('Loaded ' + valid.length + ' Pre-Market Catalyst stocks into Auto Strategy watchlist!', 'INFO'); }, squareOffAll, openPositions }),
 tab === 'ai' && h(AiChatTab, { apiBase: API_BASE, tradingMode, angelClientId }),
         tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })

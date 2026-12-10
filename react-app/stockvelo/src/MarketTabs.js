@@ -152,7 +152,7 @@ export function PositionsTab({
 }) {
   const [filterProduct, setFilterProduct] = useState("ALL");
 
-  const filteredPositions = positions.filter((p) =>
+  const filteredPositions = openPositions.filter((p) =>
     filterProduct === "ALL" ? true : p.productType === filterProduct
   );
   const filteredOpen = openPositions.filter((p) =>
@@ -283,4 +283,87 @@ h('em', null, o.status)
 )
 )
 );
+}
+
+
+export function BackupTab({ tradingMode, closedArchive }) {
+  const [filterProduct, setFilterProduct] = useState("ALL");
+  const [filterDate, setFilterDate] = useState("ALL");
+
+  const dates = Array.from(new Set((closedArchive || []).map((c) => c.closedDate).filter(Boolean))).sort().reverse();
+  const filtered = (closedArchive || []).filter((c) =>
+    (filterProduct === "ALL" || c.productType === filterProduct) &&
+    (filterDate === "ALL" || c.closedDate === filterDate)
+  );
+  const totalArchivedPnL = filtered.reduce((s, c) => s + Number(c.realizedPnL || 0), 0);
+
+  const pill = (active, onClick, label) => h("button", {
+    onClick,
+    style: {
+      padding: "5px 12px",
+      borderRadius: 4,
+      border: "1px solid #ccc",
+      fontWeight: active ? 700 : 400,
+      background: active ? "#1f2937" : "#fff",
+      color: active ? "#fff" : "#111",
+      cursor: "pointer",
+      fontSize: 12,
+    },
+  }, label);
+
+  return h("div", null,
+    h("div", { style: { display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 } },
+      h("h3", { style: { margin: 0 } }, tradingMode + " Closed & Squared-Off Backup (" + filtered.length + ")"),
+      h("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" } },
+        pill(filterProduct === "ALL", () => setFilterProduct("ALL"), "All (" + (closedArchive || []).length + ")"),
+        pill(filterProduct === "DELIVERY", () => setFilterProduct("DELIVERY"), "Delivery (" + (closedArchive || []).filter((c) => c.productType === "DELIVERY").length + ")"),
+        pill(filterProduct === "INTRADAY", () => setFilterProduct("INTRADAY"), "Intraday (" + (closedArchive || []).filter((c) => c.productType === "INTRADAY").length + ")"),
+        h("select", {
+          value: filterDate,
+          onChange: (e) => setFilterDate(e.target.value),
+          style: { padding: "5px 8px", borderRadius: 4, border: "1px solid #ccc", fontSize: 12 }
+        },
+          h("option", { value: "ALL" }, "All Dates"),
+          dates.map((d) => h("option", { key: d, value: d }, d))
+        )
+      )
+    ),
+    h("div", { style: { padding: 12, background: "#fff", borderRadius: 6, border: "1px solid #ddd", marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center" } },
+      h("span", { style: { fontSize: 13, color: "#4b5563" } }, "Archived Realized P&L (" + (filterDate === "ALL" ? "All Dates" : filterDate) + "):"),
+      h("strong", { style: { fontSize: 15, color: totalArchivedPnL >= 0 ? "#0f766e" : "#c62828" } },
+        (totalArchivedPnL >= 0 ? "+₹" : "-₹") + Math.abs(totalArchivedPnL).toFixed(2)
+      )
+    ),
+    filtered.length === 0
+      ? h("p", { style: { color: "#666" } }, "No closed or squared-off positions archived for this filter yet.")
+      : filtered.map((pos, idx) => {
+          const isIntraday = pos.productType === "INTRADAY";
+          const pnl = Number(pos.realizedPnL || 0);
+          return h("div", {
+            key: pos.archiveKey || idx,
+            style: { padding: 12, background: "#fff", marginBottom: 8, borderRadius: 6, border: "1px solid #ddd", display: "flex", justifyContent: "space-between", alignItems: "center" }
+          },
+            h("div", null,
+              h("strong", null, pos.symbol),
+              " ",
+              h("span", {
+                style: {
+                  fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4,
+                  background: isIntraday ? "#ede9fe" : "#dbeafe",
+                  color: isIntraday ? "#6d28d9" : "#1d4ed8",
+                  marginRight: 6,
+                }
+              }, pos.productType),
+              h("span", { style: { fontSize: 11, color: "#6b7280" } }, "Closed: " + pos.closedDate + (pos.closedTime ? " " + pos.closedTime : "")),
+              h("div", { style: { fontSize: 12, color: "#555", marginTop: 4 } },
+                "Avg Entry: ₹" + Number(pos.avgPrice || 0).toFixed(2) + " | Exit LTP: ₹" + Number(pos.exitPrice || 0).toFixed(2) + " | Realized P&L: ",
+                h("strong", { style: { color: pnl >= 0 ? "#0f766e" : "#c62828" } },
+                  (pnl >= 0 ? "+₹" : "-₹") + Math.abs(pnl).toFixed(2)
+                )
+              )
+            ),
+            h("span", { style: { fontSize: 11, fontWeight: 600, color: "#4b5563", background: "#f3f4f6", padding: "4px 8px", borderRadius: 4 } }, "DB SAVED ✓")
+          );
+        })
+  );
 }
