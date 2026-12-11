@@ -714,7 +714,7 @@ let reservedOpenCount = openPositions.length;
 
   // Always evaluate ALL openPositions FIRST (so stop-loss/exits run even if removed from selectedTokens), followed by selectedTokens
   const openTokenIds = openPositions.map((p) => String(p.token));
-  const selectedValidIds = algoConfig.selectedTokens
+  const istClean=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));const mClean=istClean.getHours()*60+istClean.getMinutes();const isMcxOnlyWin=mClean>=930&&mClean<=1405;const MCX_KEEP=new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);const selectedValidIds = algoConfig.selectedTokens.filter((t)=>{if(!isMcxOnlyWin)return true;const info=instrumentByToken.get(String(t));return info?.exchange==="MCX"||MCX_KEEP.has(String(info?.symbol||"").toUpperCase());})
     .map((t) => String(t))
     .filter((t) => instrumentByToken.has(t) && instrumentByToken.get(t)?.tradable !== false);
   const tradableTokens = Array.from(new Set([...openTokenIds, ...selectedValidIds]));
