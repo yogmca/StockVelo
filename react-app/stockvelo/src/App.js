@@ -1090,21 +1090,24 @@ let reservedOpenCount = openPositions.length;
   }, [algoEnabled, autoScanEnabled, runAutoMarketScan]);
 
   
-  // Automatically strip closed NSE tokens from algoConfig.selectedTokens outside NSE hours
+    // Evening MCX-only token sync: drop known NSE tokens after 3:30 PM IST and seed MCX contracts if empty
   useEffect(() => {
     const d = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
     const m = d.getHours() * 60 + d.getMinutes();
     if (m >= 930 && m <= 1405) {
       const M = new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);
+      const mcxList = instruments.filter((i) => i.exchange === "MCX" || M.has(String(i.symbol || "").toUpperCase())).map((i) => String(i.token));
       setAlgoConfig((prev) => {
-        const filtered = (prev.selectedTokens || []).filter((t) => {
+        const kept = (prev.selectedTokens || []).filter((t) => {
           const info = instrumentByToken.get(String(t));
-          return info?.exchange === "MCX" || M.has(String(info?.symbol || "").toUpperCase());
+          if (!info) return true;
+          return info.exchange === "MCX" || M.has(String(info.symbol || "").toUpperCase());
         });
-        return filtered.length === (prev.selectedTokens || []).length ? prev : { ...prev, selectedTokens: filtered };
+        const next = kept.length > 0 ? kept : (mcxList.length > 0 ? mcxList : prev.selectedTokens);
+        return JSON.stringify(next) === JSON.stringify(prev.selectedTokens) ? prev : { ...prev, selectedTokens: next };
       });
     }
-  }, [instrumentByToken]);
+  }, [instruments, instrumentByToken]);
 
   // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
   useEffect(() => {
