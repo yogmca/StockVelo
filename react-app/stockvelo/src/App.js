@@ -457,7 +457,7 @@ function App() {
 if (tradingMode === 'LIVE' && !isAuto && !window.confirm('LIVE ORDER: ' + side + ' ' + quantity + ' ' + inst.tradingSymbol + '. Proceed?')) return false;
 if (!isAuto) setSubmitting(true);
 try {
-const currentLtp = getStockPrice(token);
+const currentLtp = Number(price) > 0 ? Number(price) : getStockPrice(token);
 const orderNotional = (type === 'LIMIT' ? Number(price) : currentLtp) * Number(quantity);
 const curOpen = openPositionsRef.current || [];
 const existingPos = curOpen.find((p) => String(p.token) === String(token) && p.productType === product);
@@ -883,7 +883,7 @@ let reservedOpenCount = openPositions.length;
     if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
 
     appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
-    const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, isAuto: true });
+    const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, price: ind.ltp, isAuto: true });
     if (orderResult) {
       dailyTradeCountRef.current += 1;
     } else {
