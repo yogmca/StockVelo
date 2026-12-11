@@ -770,16 +770,8 @@ let reservedOpenCount = openPositions.length;
     }
 
     // ===== Daily trade limit & consecutive loss cooldown =====
-    const maxDailyTrades = Number(algoConfig.maxDailyTrades || 20);
     const maxConsecutiveLosses = Number(algoConfig.maxConsecutiveLosses || 3);
-    if (dailyTradeCountRef.current >= maxDailyTrades) {
-      const limitMsg = 'Daily trade limit (' + maxDailyTrades + ') reached — pausing new entries';
-      const last = lastLogByToken.current['DAILY_LIMIT'];
-      if (last !== limitMsg) {
-        lastLogByToken.current['DAILY_LIMIT'] = limitMsg;
-        appendAlgoLog(limitMsg, 'WARN');
-      }
-    } else if (consecutiveLossRef.current >= maxConsecutiveLosses) {
+    if (consecutiveLossRef.current >= maxConsecutiveLosses) {
       const lossMsg = 'Consecutive loss pause (' + consecutiveLossRef.current + ' losses) — pausing new entries';
       const last = lastLogByToken.current['LOSS_PAUSE'];
       if (last !== lossMsg) {
