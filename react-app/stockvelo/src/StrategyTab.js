@@ -238,8 +238,11 @@ export default function StrategyTab({
       numInput('Max Open Positions', 'maxOpenPositions', '1'),
       numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000')
     ),
-    h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
-      h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry (' + algoConfig.selectedTokens.length + ' active):'),
+    (() => {
+      const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
+      const displayTokens = validSelected.length > 0 ? validSelected : instruments.filter((i) => i.tradable).slice(0, 10).map((i) => String(i.token));
+      return h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
+        h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry (' + displayTokens.length + ' active):'),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
         instruments.filter((i) => i.tradable).map((inst) => {
           const active = algoConfig.selectedTokens.includes(inst.token);
@@ -257,7 +260,7 @@ export default function StrategyTab({
           )
         ),
         h('tbody', null,
-          algoConfig.selectedTokens.map((token) => {
+          displayTokens.map((token) => {
             const inst = instrumentByToken.get(token);
             if (!inst) return null;
             const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), liveTicks[token], inst.fallbackPrice);
@@ -273,7 +276,8 @@ export default function StrategyTab({
           })
         )
       )
-    ),
+      );
+    })(),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
         h('strong', null, 'Strategy Log (' + algoLogs.length + ')'),
