@@ -468,6 +468,7 @@ if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   return false;
 }
 if (isAuto && !isClosingOrder) {
+  if (curOpen.length === 0 && inFlightTokensRef.current.size === 0) pendingAutoOrdersRef.current.clear();
   const pendingEntries = Array.from(pendingAutoOrdersRef.current.values());
   const activeCount = curOpen.length + pendingEntries.length;
   const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
@@ -481,7 +482,8 @@ if (isAuto && !isClosingOrder) {
     return false;
   }
   if (activeCap + orderNotional > Number(algoConfig.maxTotalCapital || 100000)) {
-    appendAlgoLog("Cap Gate: total capital cap (₹" + Math.round(activeCap + orderNotional) + " > ₹" + (algoConfig.maxTotalCapital || 100000) + ") reached", "WARN");
+    const heldList = curOpen.map((p) => p.symbol + ":" + p.netQty + "(₹" + Math.round(Math.max(p.investedValue || 0, p.currentValue || 0)) + ")").join(", ") || "none";
+    appendAlgoLog("Cap Gate: total capital cap (₹" + Math.round(activeCap + orderNotional) + " > ₹" + algoConfig.maxTotalCapital + " | open: " + heldList + ") reached", "WARN");
     return false;
   }
   pendingAutoOrdersRef.current.set(pendingKey, orderNotional);
