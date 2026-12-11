@@ -1109,12 +1109,11 @@ let reservedOpenCount = openPositions.length;
     }
   }, [instruments, instrumentByToken]);
 
-  // Auto-subscribe all openPositions tokens to live WebSocket ticks so LTP & Watchdog SL update every second
+    const openTokenKey = Array.from(new Set(openPositions.map((p) => String(p.token)).filter(Boolean))).sort().join(",");
   useEffect(() => {
-    if (openPositions.length === 0) return;
-    const toks = Array.from(new Set(openPositions.map((p) => String(p.token)).filter(Boolean)));
-    fetch(API_BASE + "/api/stream/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokens: toks }) }).catch(() => {});
-  }, [openPositions]);
+    if (!openTokenKey) return;
+    fetch(API_BASE + "/api/market-feed/watchlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokens: openTokenKey.split(",") }) }).catch(() => {});
+  }, [openTokenKey]);
 
   // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
   useEffect(() => {
