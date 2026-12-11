@@ -1114,7 +1114,7 @@ let reservedOpenCount = openPositions.length;
     if (openPositions.length === 0) return;
     const toks = Array.from(new Set(openPositions.map((p) => String(p.token)).filter(Boolean)));
     fetch(API_BASE + "/api/stream/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokens: toks }) }).catch(() => {});
-  }, [openPositions, streamConnected]);
+  }, [openPositions]);
 
   // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
   useEffect(() => {
