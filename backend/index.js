@@ -262,7 +262,7 @@ app.post('/api/orders', async (req, res) => {
         const k = String(o.token) + "_" + String(o.productType || "INTRADAY");
         const cur = netByKey.get(k) || { netQty: 0, avgPrice: 0 };
         const q = Number(o.quantity || 0);
-        const p = Number(o.price || 0);
+        const p = Number(o.executionPrice ?? o.price ?? 0);
         if (o.side === "BUY") {
           if (cur.netQty >= 0) {
             cur.avgPrice = (cur.netQty * cur.avgPrice + q * p) / Math.max(1, cur.netQty + q);

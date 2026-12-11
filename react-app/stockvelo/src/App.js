@@ -468,7 +468,6 @@ if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   return false;
 }
 if (isAuto && !isClosingOrder) {
-  if (curOpen.length === 0 && inFlightTokensRef.current.size <= 1) 
   const pendingEntries = [];
   const activeCount = curOpen.length + pendingEntries.length;
   const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
