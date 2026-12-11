@@ -490,10 +490,10 @@ if (isAuto && !isClosingOrder) {
 const res = await fetch(API_BASE + '/api/orders', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, token: inst.token, side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade), maxTotalCapital: Number(algoConfig.maxTotalCapital), maxOpenPositions: Number(algoConfig.maxOpenPositions) }),
+body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade), maxTotalCapital: Number(algoConfig.maxTotalCapital), maxOpenPositions: Number(algoConfig.maxOpenPositions) }),
 });
 const data = await res.json();
-if (data.success) { setOrders((prev) => [data.order, ...prev]); return true; }
+if (data.success) { setOrders((prev) => [data.order, ...prev]); if (isAuto) appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2), "INFO"); return true; }
 if (isAuto) appendAlgoLog('Rejected ' + side + ' ' + inst.symbol + ': ' + data.message, 'ERROR');
 else alert('Order Rejected: ' + data.message);
 return false;
@@ -633,18 +633,22 @@ useEffect(() => {
   (async () => {
     if (!algoEnabled || squaringOffRef.current) return;
 
-    // ===== Professional: Intraday time exit — square off at 3:15 PM IST =====
-    if (productType === 'INTRADAY') {
-      const nowIST = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-      const istTime = nowIST.split(', ')[1] || '';
-      const [hh, mm] = istTime.split(':').map(Number);
-      const istMinutes = hh * 60 + mm;
-      const squareOffTime = 15 * 60 + 15;
-      if (istMinutes >= squareOffTime && openPositions.length > 0) {
-        appendAlgoLog('Intraday time exit (3:15 PM IST) — squaring off all positions', 'SELL');
+    // ===== Multi-Asset Intraday Cutoff: 3:12 PM IST for NSE, 11:15 PM IST for MCX =====
+    if (productType === 'INTRADAY' && openPositions.length > 0) {
+      const istNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+      const istMinutes = istNow.getHours() * 60 + istNow.getMinutes();
+      const MCX_SET = new Set(["GOLD", "GOLDM", "GOLDTEN", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "LEAD", "ALUMINIUM", "CRUDEOIL", "NATURALGAS"]);
+      const isMcx = (p) => (instrumentByToken.get(String(p.token))?.exchange === "MCX") || MCX_SET.has(String(p.symbol || "").toUpperCase());
+      if (istMinutes >= 23 * 60 + 15) {
+        appendAlgoLog('11:15 PM IST MCX Cutoff — squaring off all intraday positions', 'SELL');
         squareOffAll(true);
-        setAlgoEnabled(false);
         return;
+      }
+      if (istMinutes >= 15 * 60 + 12 && istMinutes <= 15 * 60 + 30 && openPositions.some((p) => !isMcx(p))) {
+        const nsePos = openPositions.filter((p) => !isMcx(p));
+        for (const p of nsePos) {
+          await executeOrder({ token: p.token, side: p.netQty > 0 ? 'SELL' : 'BUY', quantity: Math.abs(p.netQty), product: 'INTRADAY', isAuto: true });
+        }
       }
     }
 
