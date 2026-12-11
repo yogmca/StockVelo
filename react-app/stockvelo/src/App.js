@@ -853,7 +853,7 @@ let reservedOpenCount = openPositions.length;
         // Sector diversification — group by true sector/symbol (never treat all of NSE as 1 sector)
         const instSector = inst.sector || inst.industry || inst.symbol || token;
         const sectorCapital = sectorExposure[instSector] || 0;
-        const sectorCapRatio = (typeof aiScore !== "undefined" && aiScore >= 80) ? 0.6 : 0.4;
+        const sectorCapRatio = Math.max((tradeScore?.score >= 80 ? 0.6 : 0.4), (algoConfig.maxCapitalPerTrade || 0) / Math.max(1, algoConfig.maxTotalCapital || 1));
         if (sectorCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000) * sectorCapRatio) {
           logSkip(token, inst.symbol, "sector exposure limit reached");
           continue;
