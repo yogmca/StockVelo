@@ -444,16 +444,16 @@ function App() {
     setAlgoLogs((prev) => [{ id: String(Date.now()) + '_' + String(Math.random()), time: new Date().toLocaleTimeString(), type, message }, ...prev.slice(0, 120)]);
   }, new Array());
 
-  const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false }) => {
+  const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false, symbol: argSymbol, tradingSymbol: argTradingSymbol, exchange: argExchange }) => {
     const pendingKey = String(token) + "_" + product;
     const fallbackOrder = orders.find((o) => o.token === token);
-    const inst = instrumentByToken.get(token) || (fallbackOrder ? {
+    const inst = instrumentByToken.get(String(token)) || (argSymbol ? { token: String(token), symbol: argSymbol, tradingSymbol: argTradingSymbol || argSymbol, exchange: argExchange || "NSE", tradable: true } : null) || (fallbackOrder ? {
       token,
       symbol: fallbackOrder.symbol,
       tradingSymbol: fallbackOrder.tradingSymbol || (fallbackOrder.symbol + "-EQ"),
       tradable: true,
     } : null);
-    if (!inst || !inst.tradable || token === "99926000") { if (!isAuto) alert("Index instruments cannot be traded directly."); return false; }
+    if (!inst || !inst.tradable || String(token) === "99926000") { if (isAuto) appendAlgoLog("Order skipped (instrument not in catalog): token=" + token, "WARN"); else alert("Index instruments cannot be traded directly."); return false; }
 if (tradingMode === 'LIVE' && !isAuto && !window.confirm('LIVE ORDER: ' + side + ' ' + quantity + ' ' + inst.tradingSymbol + '. Proceed?')) return false;
 if (!isAuto) setSubmitting(true);
 try {
@@ -490,7 +490,7 @@ if (isAuto && !isClosingOrder) {
 const res = await fetch(API_BASE + '/api/orders', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, token: inst.token, side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp }),
+body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, token: inst.token, side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade), maxTotalCapital: Number(algoConfig.maxTotalCapital), maxOpenPositions: Number(algoConfig.maxOpenPositions) }),
 });
 const data = await res.json();
 if (data.success) { setOrders((prev) => [data.order, ...prev]); return true; }
@@ -502,7 +502,7 @@ if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + err.messa
 else alert('Order Error: ' + err.message);
 return false;
 } finally {  if (!isAuto) setSubmitting(false); }
-}, [instrumentByToken, orders, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, tradingMode, productType, getStockPrice, appendAlgoLog]);
+}, [instrumentByToken, orders, algoConfig.maxCapitalPerTrade, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, tradingMode, productType, getStockPrice, appendAlgoLog]);
   // ===== Transaction Charges Calculator (Angel One Equity - matches backend) =====
 // Delivery: STT 0.10% both sides, Brokerage ₹0, Stamp Duty 0.015% buy only
 // Intraday: STT 0.025% sell only, Brokerage min(₹20, 0.03%), Stamp Duty 0.003% buy only
@@ -883,7 +883,7 @@ let reservedOpenCount = openPositions.length;
     if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
 
     appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
-    const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, price: ind.ltp, isAuto: true });
+    const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, price: ind.ltp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", isAuto: true });
     if (orderResult) {
       dailyTradeCountRef.current += 1;
     } else {
