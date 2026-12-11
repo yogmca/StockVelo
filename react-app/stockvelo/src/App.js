@@ -468,8 +468,8 @@ if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   return false;
 }
 if (isAuto && !isClosingOrder) {
-  if (curOpen.length === 0 && inFlightTokensRef.current.size <= 1) pendingAutoOrdersRef.current.clear();
-  const pendingEntries = Array.from(pendingAutoOrdersRef.current.values());
+  if (curOpen.length === 0 && inFlightTokensRef.current.size <= 1) 
+  const pendingEntries = [];
   const activeCount = curOpen.length + pendingEntries.length;
   const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
   const existingStockCap = existingPos ? Math.max(existingPos.investedValue || 0, existingPos.currentValue || 0) : 0;
@@ -486,7 +486,7 @@ if (isAuto && !isClosingOrder) {
     appendAlgoLog("Cap Gate: total capital cap (₹" + Math.round(activeCap + orderNotional) + " > ₹" + algoConfig.maxTotalCapital + " | open: " + heldList + ") reached", "WARN");
     return false;
   }
-  pendingAutoOrdersRef.current.set(pendingKey, orderNotional);
+  
 }
 const res = await fetch(API_BASE + '/api/orders', {
 method: 'POST',
@@ -502,7 +502,7 @@ return false;
 if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + err.message, 'ERROR');
 else alert('Order Error: ' + err.message);
 return false;
-} finally { pendingAutoOrdersRef.current.delete(pendingKey); if (!isAuto) setSubmitting(false); }
+} finally {  if (!isAuto) setSubmitting(false); }
 }, [instrumentByToken, orders, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, tradingMode, productType, getStockPrice, appendAlgoLog]);
   // ===== Transaction Charges Calculator (Angel One Equity - matches backend) =====
 // Delivery: STT 0.10% both sides, Brokerage ₹0, Stamp Duty 0.015% buy only
