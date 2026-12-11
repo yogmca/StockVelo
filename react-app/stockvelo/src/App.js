@@ -1090,6 +1090,22 @@ let reservedOpenCount = openPositions.length;
   }, [algoEnabled, autoScanEnabled, runAutoMarketScan]);
 
   
+  // Automatically strip closed NSE tokens from algoConfig.selectedTokens outside NSE hours
+  useEffect(() => {
+    const d = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    const m = d.getHours() * 60 + d.getMinutes();
+    if (m >= 930 && m <= 1405) {
+      const M = new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);
+      setAlgoConfig((prev) => {
+        const filtered = (prev.selectedTokens || []).filter((t) => {
+          const info = instrumentByToken.get(String(t));
+          return info?.exchange === "MCX" || M.has(String(info?.symbol || "").toUpperCase());
+        });
+        return filtered.length === (prev.selectedTokens || []).length ? prev : { ...prev, selectedTokens: filtered };
+      });
+    }
+  }, [instrumentByToken]);
+
   // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
   useEffect(() => {
     if (!algoEnabled || !openPositions.length) return;
