@@ -249,11 +249,15 @@ app.get('/api/orders', async (req, res) => {
 
 let _paperOrderQueue = Promise.resolve();
 app.post('/api/orders', async (req, res) => {
+  let releaseLock;
   try {
     const { mode: reqMode, token: reqTok, side: reqSide, productType: reqProd, quantity: reqQty, price: reqPrice, maxCapitalPerTrade: reqStockCap, maxTotalCapital: reqTotalCap, maxOpenPositions: reqMaxPos } = req.body || {};
-    let releaseLock;
     const prevLock = _paperOrderQueue;
-    _paperOrderQueue = new Promise((r) => { releaseLock = r; });
+    _paperOrderQueue = new Promise((r) => {
+      let done = false;
+      releaseLock = () => { if (!done) { done = true; r(); } };
+      setTimeout(releaseLock, 5000);
+    });
     await prevLock;
     if (String(reqMode || "PAPER").toUpperCase() === "PAPER" && Number(reqQty) > 0 && Number(reqPrice) > 0) {
       const existing = dbConnected ? await Order.find({ mode: "PAPER" }).lean() : memoryOrders.filter((o) => o.mode === "PAPER");
