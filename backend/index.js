@@ -250,7 +250,7 @@ app.get('/api/orders', async (req, res) => {
 let _paperOrderQueue = Promise.resolve();
 app.post('/api/orders', async (req, res) => {
   try {
-    const { mode: reqMode, token: reqTok, side: reqSide, productType: reqProd, quantity: reqQty, price: reqPrice } = req.body || {};
+    const { mode: reqMode, token: reqTok, side: reqSide, productType: reqProd, quantity: reqQty, price: reqPrice, maxCapitalPerTrade: reqStockCap, maxTotalCapital: reqTotalCap, maxOpenPositions: reqMaxPos } = req.body || {};
     let releaseLock;
     const prevLock = _paperOrderQueue;
     _paperOrderQueue = new Promise((r) => { releaseLock = r; });
@@ -284,25 +284,34 @@ app.post('/api/orders', async (req, res) => {
       }
       const thisKey = String(reqTok) + "_" + String(reqProd || "INTRADAY");
       const curPos = netByKey.get(thisKey) || { netQty: 0, avgPrice: 0 };
+      if (reqStockCap == null || reqTotalCap == null || reqMaxPos == null || Number(reqStockCap) <= 0 || Number(reqTotalCap) <= 0 || Number(reqMaxPos) <= 0) {
+        return res.status(400).json({ success: false, message: "Server cap guard: UI capital limits (maxCapitalPerTrade, maxTotalCapital, maxOpenPositions) are required" });
+      }
+      const maxStockCap = Number(reqStockCap);
+      const maxTotalCap = Number(reqTotalCap);
+      const maxPosLimit = Number(reqMaxPos);
       const isClosing = (curPos.netQty > 0 && reqSide === "SELL") || (curPos.netQty < 0 && reqSide === "BUY");
-      if (!isClosing) {
+      const closingQty = isClosing ? Math.min(Number(reqQty), Math.abs(curPos.netQty)) : 0;
+      const netOpeningQty = Math.max(0, Number(reqQty) - closingQty);
+      if (netOpeningQty > 0) {
         if (String(reqProd || "").toUpperCase() === "DELIVERY" && reqSide === "SELL") {
           return res.status(400).json({ success: false, message: "Short selling is not allowed in DELIVERY mode" });
         }
-        const orderVal = Number(reqQty) * Number(reqPrice);
-        const stockOpenVal = Math.abs(curPos.netQty) * curPos.avgPrice;
+        const orderVal = netOpeningQty * Number(reqPrice);
+        const stockOpenVal = isClosing ? 0 : Math.abs(curPos.netQty) * curPos.avgPrice;
         let totalOpenVal = 0;
         for (const v of netByKey.values()) totalOpenVal += Math.abs(v.netQty) * v.avgPrice;
-        if (stockOpenVal + orderVal > 22000) {
-          return res.status(400).json({ success: false, message: "Server cap guard: per-stock exposure limit exceeded" });
+        if (isClosing) totalOpenVal = Math.max(0, totalOpenVal - Math.abs(curPos.netQty) * curPos.avgPrice);
+        if (stockOpenVal + orderVal > maxStockCap) {
+          return res.status(400).json({ success: false, message: "Server cap guard: per-stock limit (₹" + Math.round(maxStockCap) + ") exceeded" });
         }
         let openPosCount = 0;
         for (const v of netByKey.values()) { if (v.netQty !== 0) openPosCount += 1; }
-        if (openPosCount >= 8) {
-          return res.status(400).json({ success: false, message: "Server cap guard: max 8 open positions reached" });
+        if (!isClosing && curPos.netQty === 0 && openPosCount >= maxPosLimit) {
+          return res.status(400).json({ success: false, message: "Server cap guard: max " + maxPosLimit + " open positions reached" });
         }
-        if (totalOpenVal + orderVal > 100000) {
-          return res.status(400).json({ success: false, message: "Server cap guard: total ₹1,00,000 capital cap exceeded" });
+        if (totalOpenVal + orderVal > maxTotalCap) {
+          return res.status(400).json({ success: false, message: "Server cap guard: total capital cap (₹" + Math.round(maxTotalCap) + ") exceeded" });
         }
       }
     }
