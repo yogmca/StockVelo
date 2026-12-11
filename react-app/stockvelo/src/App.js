@@ -193,6 +193,9 @@ function App() {
   const peakPriceByTokenRef = useRef({});
   const cooldownUntilRef = useRef({});
   const inFlightTokensRef = useRef(new Set());
+  const pendingAutoOrdersRef = useRef(new Map());
+  const openPositionsRef = useRef([]);
+  const ordersHydratedRef = useRef(false);
   const aiRegimeRef = useRef({ lastCall: 0, regime: null, confidence: 0 });
   const lastLogByToken = useRef({}); // token -> last logged skip message (dedup)
   const dailyTradeCountRef = useRef(0);
@@ -442,6 +445,7 @@ function App() {
   }, new Array());
 
   const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false }) => {
+    const pendingKey = String(token) + "_" + product;
     const fallbackOrder = orders.find((o) => o.token === token);
     const inst = instrumentByToken.get(token) || (fallbackOrder ? {
       token,
@@ -454,6 +458,32 @@ if (tradingMode === 'LIVE' && !isAuto && !window.confirm('LIVE ORDER: ' + side +
 if (!isAuto) setSubmitting(true);
 try {
 const currentLtp = getStockPrice(token);
+const orderNotional = (type === 'LIMIT' ? Number(price) : currentLtp) * Number(quantity);
+const curOpen = openPositionsRef.current || [];
+const existingPos = curOpen.find((p) => String(p.token) === String(token) && p.productType === product);
+const isClosingOrder = Boolean(existingPos && ((existingPos.netQty > 0 && side === 'SELL') || (existingPos.netQty < 0 && side === 'BUY')));
+if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
+  if (isAuto) appendAlgoLog("Blocked invalid DELIVERY SHORT on " + inst.symbol + " (switch Product to INTRADAY for shorting)", "WARN");
+  else alert("Short selling is not allowed in DELIVERY mode. Switch Product to INTRADAY.");
+  return false;
+}
+if (isAuto && !isClosingOrder) {
+  if (!ordersHydratedRef.current) return false;
+  const pendingEntries = Array.from(pendingAutoOrdersRef.current.values());
+  const activeCount = curOpen.length + pendingEntries.length;
+  const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
+  const existingStockCap = existingPos ? Math.max(existingPos.investedValue || 0, existingPos.currentValue || 0) : 0;
+  if (activeCount >= Number(algoConfig.maxOpenPositions || 8)) {
+    return false;
+  }
+  if (existingStockCap + orderNotional > Number(algoConfig.maxCapitalPerTrade || 15000) * 1.15) {
+    return false;
+  }
+  if (activeCap + orderNotional > Number(algoConfig.maxTotalCapital || 100000)) {
+    return false;
+  }
+  pendingAutoOrdersRef.current.set(pendingKey, orderNotional);
+}
 const res = await fetch(API_BASE + '/api/orders', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
@@ -468,8 +498,8 @@ return false;
 if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + err.message, 'ERROR');
 else alert('Order Error: ' + err.message);
 return false;
-} finally { if (!isAuto) setSubmitting(false); }
-}, [instrumentByToken, orders, tradingMode, productType, getStockPrice, appendAlgoLog]);
+} finally { pendingAutoOrdersRef.current.delete(pendingKey); if (!isAuto) setSubmitting(false); }
+}, [instrumentByToken, orders, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, tradingMode, productType, getStockPrice, appendAlgoLog]);
   // ===== Transaction Charges Calculator (Angel One Equity - matches backend) =====
 // Delivery: STT 0.10% both sides, Brokerage ₹0, Stamp Duty 0.015% buy only
 // Intraday: STT 0.025% sell only, Brokerage min(₹20, 0.03%), Stamp Duty 0.003% buy only
@@ -674,22 +704,49 @@ let reservedOpenCount = openPositions.length;
   }
   aiRecommendedRegime = aiRegimeRef.current.regime || strategyType;
 
-  // Filter selectedTokens to only those present in instruments (avoid stale IDs from localStorage/scanner)
-  const tradableTokens = algoConfig.selectedTokens.filter(
-    (t) => instrumentByToken.has(String(t)) && instrumentByToken.get(String(t))?.tradable !== false
-  );
+  // Always evaluate ALL openPositions FIRST (so stop-loss/exits run even if removed from selectedTokens), followed by selectedTokens
+  const openTokenIds = openPositions.map((p) => String(p.token));
+  const selectedValidIds = algoConfig.selectedTokens
+    .map((t) => String(t))
+    .filter((t) => instrumentByToken.has(t) && instrumentByToken.get(t)?.tradable !== false);
+  const tradableTokens = Array.from(new Set([...openTokenIds, ...selectedValidIds]));
 
   for (const token of tradableTokens) {
-    if (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now) { logSkip(token, null, "in-flight or cooldown"); continue; }
-    const inst = instrumentByToken.get(token);
+    const pos = openByToken.get(token);
+
+    if (!pos && (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); continue; }
+    const inst = instrumentByToken.get(token) || (pos ? { token, symbol: pos.symbol, fallbackPrice: pos.ltp || pos.avgPrice, tradable: true } : null);
     if (!inst || !inst.tradable) { logSkip(token, null, "not in instrument list or not tradable"); continue; }
     const tick = liveTicks[token];
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
     if (!ind.ltp || ind.ltp <= 0) { logSkip(token, inst.symbol, "no live price data (add to watchlist)"); continue; }
-    const pos = openByToken.get(token);
     const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
     const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
     if (pos) peakPriceByTokenRef.current[token] = peakPrice;
+
+    // Unconditional Emergency Hard Stop-Loss for ANY open position (bypasses entry filters/cooldowns)
+    const checkLtp = Number(liveTicks[token]?.ltp || pos?.ltp || ind.ltp || 0);
+    if (pos && pos.netQty !== 0 && pos.avgPrice > 0 && checkLtp > 0) {
+      const hardSlPct = Number(algoConfig.hardStopLossPct || 0.75);
+      const lossPct = pos.netQty > 0
+        ? ((pos.avgPrice - checkLtp) / pos.avgPrice) * 100
+        : ((checkLtp - pos.avgPrice) / pos.avgPrice) * 100;
+      if (lossPct >= hardSlPct && !inFlightTokensRef.current.has(token)) {
+        inFlightTokensRef.current.add(token);
+        const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
+        const exitQty = Math.abs(pos.netQty);
+        appendAlgoLog("EMERGENCY STOP-LOSS: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (loss -" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
+        try {
+          await executeOrder({ token, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true });
+          const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
+          setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { strategyMode: strategyType, symbol: inst.symbol, regime: activeRegimeByTokenRef.current[token] || strategyType, realizedPnL: realized, reason: "Emergency Hard Stop-Loss" }));
+          delete peakPriceByTokenRef.current[token];
+        } finally {
+          inFlightTokensRef.current.delete(token);
+        }
+        continue;
+      }
+    }
 
     const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
     const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
@@ -736,7 +793,7 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    if (!tradeScore.shouldTrade) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
+    if (!pos && !tradeScore.shouldTrade) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
@@ -852,7 +909,7 @@ let reservedOpenCount = openPositions.length;
           consecutiveLossRef.current = 0;
         }
         delete peakPriceByTokenRef.current[token];
-      if (signal.reverseTo && productType === "INTRADAY") {
+      if (false && signal.reverseTo && productType === "INTRADAY") {
         const revQty = Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
         if (revQty >= 1) {
           appendAlgoLog("REVERSAL FLIP -> " + signal.reverseTo + " " + revQty + " " + inst.symbol + " @ ₹" + ind.ltp.toFixed(2), signal.reverseTo);
@@ -1033,6 +1090,33 @@ let reservedOpenCount = openPositions.length;
   }, [algoEnabled, autoScanEnabled, runAutoMarketScan]);
 
   
+  // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
+  useEffect(() => {
+    if (!algoEnabled || !openPositions.length) return;
+    const hardSlPct = Number(algoConfig.hardStopLossPct || 0.75);
+    const watchdog = setInterval(() => {
+      openPositions.forEach((pos) => {
+        if (!pos || pos.netQty === 0 || pos.avgPrice <= 0) return;
+        const tok = String(pos.token);
+        if (inFlightTokensRef.current.has(tok)) return;
+        const curLtp = Number(liveTicks[tok]?.ltp || pos.ltp || 0);
+        if (curLtp <= 0) return;
+        const lossPct = pos.netQty > 0
+          ? ((pos.avgPrice - curLtp) / pos.avgPrice) * 100
+          : ((curLtp - pos.avgPrice) / pos.avgPrice) * 100;
+        if (lossPct >= hardSlPct) {
+          inFlightTokensRef.current.add(tok);
+          const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
+          const exitQty = Math.abs(pos.netQty);
+          appendAlgoLog("WATCHDOG HARD STOP-LOSS: " + exitSide + " " + exitQty + " " + pos.symbol + " @ ₹" + curLtp.toFixed(2) + " (-" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
+          executeOrder({ token: tok, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true })
+            .finally(() => { inFlightTokensRef.current.delete(tok); });
+        }
+      });
+    }, 5000);
+    return () => clearInterval(watchdog);
+  }, [algoEnabled, openPositions, liveTicks, algoConfig.hardStopLossPct, productType, executeOrder, appendAlgoLog]);
+
   // 3:12 PM IST (NSE) & 11:15 PM IST (MCX Evening) Automatic Intraday Square-Off Safeguards
   const squaredOffDateRef = useRef("");
   const mcxSquaredOffDateRef = useRef("");
@@ -1223,6 +1307,7 @@ setOrders(new Array());
       }).catch(() => {});
     }
   }, [positions, tradingMode]);
+openPositionsRef.current = openPositions;
 const visibleInstruments = useMemo(() => instruments.slice(0, visibleCount), [instruments, visibleCount]);
 const tabs = [
 { id: 'home', label: 'Home' }, { id: 'watchlist', label: 'Watchlist' }, { id: 'trade', label: 'Trade' },

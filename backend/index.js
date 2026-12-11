@@ -249,6 +249,56 @@ app.get('/api/orders', async (req, res) => {
 
 app.post('/api/orders', async (req, res) => {
   try {
+    const { mode: reqMode, token: reqTok, side: reqSide, productType: reqProd, quantity: reqQty, price: reqPrice } = req.body || {};
+    if (String(reqMode || "PAPER").toUpperCase() === "PAPER" && Number(reqQty) > 0 && Number(reqPrice) > 0) {
+      const existing = dbConnected ? await Order.find({ mode: "PAPER" }).lean() : memoryOrders.filter((o) => o.mode === "PAPER");
+      const netByKey = new Map();
+      for (const o of existing) {
+        const k = String(o.token) + "_" + String(o.productType || "INTRADAY");
+        const cur = netByKey.get(k) || { netQty: 0, avgPrice: 0 };
+        const q = Number(o.quantity || 0);
+        const p = Number(o.price || 0);
+        if (o.side === "BUY") {
+          if (cur.netQty >= 0) {
+            cur.avgPrice = (cur.netQty * cur.avgPrice + q * p) / Math.max(1, cur.netQty + q);
+            cur.netQty += q;
+          } else {
+            cur.netQty += q;
+            if (cur.netQty > 0) cur.avgPrice = p;
+          }
+        } else if (o.side === "SELL") {
+          if (cur.netQty <= 0) {
+            cur.avgPrice = (Math.abs(cur.netQty) * cur.avgPrice + q * p) / Math.max(1, Math.abs(cur.netQty) + q);
+            cur.netQty -= q;
+          } else {
+            cur.netQty -= q;
+            if (cur.netQty < 0) cur.avgPrice = p;
+          }
+        }
+        netByKey.set(k, cur);
+      }
+      const thisKey = String(reqTok) + "_" + String(reqProd || "INTRADAY");
+      const curPos = netByKey.get(thisKey) || { netQty: 0, avgPrice: 0 };
+      const isClosing = (curPos.netQty > 0 && reqSide === "SELL") || (curPos.netQty < 0 && reqSide === "BUY");
+      if (!isClosing) {
+        if (String(reqProd || "").toUpperCase() === "DELIVERY" && reqSide === "SELL") {
+          return res.status(400).json({ success: false, message: "Short selling is not allowed in DELIVERY mode" });
+        }
+        const orderVal = Number(reqQty) * Number(reqPrice);
+        const stockOpenVal = Math.abs(curPos.netQty) * curPos.avgPrice;
+        let totalOpenVal = 0;
+        for (const v of netByKey.values()) totalOpenVal += Math.abs(v.netQty) * v.avgPrice;
+        if (stockOpenVal + orderVal > 22000) {
+          return res.status(400).json({ success: false, message: "Server cap guard: per-stock exposure limit exceeded" });
+        }
+        if (totalOpenVal + orderVal > 110000) {
+          return res.status(400).json({ success: false, message: "Server cap guard: total ₹1,00,000 capital cap exceeded" });
+        }
+      }
+    }
+  } catch {}
+
+  try {
     const { mode, exchange, symbol, tradingSymbol, token, side, orderType, productType, quantity, price } = req.body;
     let brokerOrderId = `PAPER_${Date.now()}`;
 
