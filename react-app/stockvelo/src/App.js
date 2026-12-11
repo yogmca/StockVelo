@@ -1108,7 +1108,17 @@ let reservedOpenCount = openPositions.length;
           const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
           const exitQty = Math.abs(pos.netQty);
           appendAlgoLog("WATCHDOG HARD STOP-LOSS: " + exitSide + " " + exitQty + " " + pos.symbol + " @ ₹" + curLtp.toFixed(2) + " (-" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
-          executeOrder({ token: tok, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true })
+          executeOrder({ token: tok, side: exitSide, quantity: exitQty, price: curLtp, symbol: pos.symbol, product: pos.productType || productType, isAuto: true })
+            .then((ok) => {
+              if (ok) {
+                const realized = pos.netQty > 0 ? (curLtp - pos.avgPrice) * exitQty : (pos.avgPrice - curLtp) * exitQty;
+                const usedRegime = activeRegimeByTokenRef.current[tok] || strategyType;
+                setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: pos.symbol, regime: usedRegime, strategyMode: strategyType, realizedPnL: realized, reason: "Watchdog Hard Stop-Loss" }));
+                consecutiveLossRef.current += 1;
+                delete peakPriceByTokenRef.current[tok];
+                appendAlgoLog("AI Brain Learned Loss: " + pos.symbol + " (" + usedRegime + ") ₹" + realized.toFixed(2) + " — streak #" + consecutiveLossRef.current, "WARN");
+              }
+            })
             .finally(() => { inFlightTokensRef.current.delete(tok); });
         }
       });
