@@ -129,7 +129,7 @@ export function getAdaptedConfig(baseConfig, brain, marketContext = {}) {
   };
 }
 
-export function recordTradeOutcome(brain, { symbol, regime, strategyMode, realizedPnL, reason }) {
+export function recordTradeOutcome(brain, { symbol, regime, strategyMode, realizedPnL, reason, marketContext } = {}) {
   const next = mergeBrainState(brain);
   const key = next.regimeStats[regime] ? regime : 'TOP_RISING_REVERSAL';
   const stat = next.regimeStats[key];

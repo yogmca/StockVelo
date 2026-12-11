@@ -247,9 +247,14 @@ app.get('/api/orders', async (req, res) => {
   }
 });
 
+let _paperOrderQueue = Promise.resolve();
 app.post('/api/orders', async (req, res) => {
   try {
     const { mode: reqMode, token: reqTok, side: reqSide, productType: reqProd, quantity: reqQty, price: reqPrice } = req.body || {};
+    let releaseLock;
+    const prevLock = _paperOrderQueue;
+    _paperOrderQueue = new Promise((r) => { releaseLock = r; });
+    await prevLock;
     if (String(reqMode || "PAPER").toUpperCase() === "PAPER" && Number(reqQty) > 0 && Number(reqPrice) > 0) {
       const existing = dbConnected ? await Order.find({ mode: "PAPER" }).lean() : memoryOrders.filter((o) => o.mode === "PAPER");
       const netByKey = new Map();
@@ -291,14 +296,17 @@ app.post('/api/orders', async (req, res) => {
         if (stockOpenVal + orderVal > 22000) {
           return res.status(400).json({ success: false, message: "Server cap guard: per-stock exposure limit exceeded" });
         }
-        if (totalOpenVal + orderVal > 110000) {
+        let openPosCount = 0;
+        for (const v of netByKey.values()) { if (v.netQty !== 0) openPosCount += 1; }
+        if (openPosCount >= 8) {
+          return res.status(400).json({ success: false, message: "Server cap guard: max 8 open positions reached" });
+        }
+        if (totalOpenVal + orderVal > 100000) {
           return res.status(400).json({ success: false, message: "Server cap guard: total ₹1,00,000 capital cap exceeded" });
         }
       }
     }
-  } catch {}
 
-  try {
     const { mode, exchange, symbol, tradingSymbol, token, side, orderType, productType, quantity, price } = req.body;
     let brokerOrderId = `PAPER_${Date.now()}`;
 
@@ -350,6 +358,8 @@ app.post('/api/orders', async (req, res) => {
     res.status(201).json({ success: true, order: memOrder, position: savedPos });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  } finally {
+    if (releaseLock) releaseLock();
   }
 });
 

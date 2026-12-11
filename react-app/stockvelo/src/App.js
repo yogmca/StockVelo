@@ -468,18 +468,20 @@ if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   return false;
 }
 if (isAuto && !isClosingOrder) {
-  if (!ordersHydratedRef.current) return false;
   const pendingEntries = Array.from(pendingAutoOrdersRef.current.values());
   const activeCount = curOpen.length + pendingEntries.length;
   const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
   const existingStockCap = existingPos ? Math.max(existingPos.investedValue || 0, existingPos.currentValue || 0) : 0;
   if (activeCount >= Number(algoConfig.maxOpenPositions || 8)) {
+    appendAlgoLog("Cap Gate: max open positions (" + activeCount + "/" + (algoConfig.maxOpenPositions || 8) + ") reached for " + inst.symbol, "WARN");
     return false;
   }
   if (existingStockCap + orderNotional > Number(algoConfig.maxCapitalPerTrade || 15000) * 1.15) {
+    appendAlgoLog("Cap Gate: per-stock limit (₹" + Math.round(existingStockCap + orderNotional) + ") exceeded for " + inst.symbol, "WARN");
     return false;
   }
   if (activeCap + orderNotional > Number(algoConfig.maxTotalCapital || 100000)) {
+    appendAlgoLog("Cap Gate: total capital cap (₹" + Math.round(activeCap + orderNotional) + " > ₹" + (algoConfig.maxTotalCapital || 100000) + ") reached", "WARN");
     return false;
   }
   pendingAutoOrdersRef.current.set(pendingKey, orderNotional);
@@ -1241,7 +1243,7 @@ setOrders(new Array());
     })
       .then((r) => r.json())
       .then((d) => { if (d && d.success && d.profile) setAngelProfile(d.profile); })
-      .catch(() => {});
+      .catch(() => {}).finally(() => { ordersHydratedRef.current = true; });
   }, [angelAuthToken, angelClientId]);
   const [liveHoldings, setLiveHoldings] = useState([]);
   const [holdingsLoading, setHoldingsLoading] = useState(false);
