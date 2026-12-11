@@ -1109,6 +1109,13 @@ let reservedOpenCount = openPositions.length;
     }
   }, [instruments, instrumentByToken]);
 
+  // Auto-subscribe all openPositions tokens to live WebSocket ticks so LTP & Watchdog SL update every second
+  useEffect(() => {
+    if (openPositions.length === 0) return;
+    const toks = Array.from(new Set(openPositions.map((p) => String(p.token)).filter(Boolean)));
+    fetch(API_BASE + "/api/stream/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokens: toks }) }).catch(() => {});
+  }, [openPositions, streamConnected]);
+
   // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
   useEffect(() => {
     if (!algoEnabled || !openPositions.length) return;
