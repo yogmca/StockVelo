@@ -1031,6 +1031,8 @@ let reservedOpenCount = openPositions.length;
   }, [strategyType]);
 
   const runAutoMarketScan = useCallback(async () => {
+    const _scanIst = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    if (_scanIst.getDay() === 0 || _scanIst.getDay() === 6) return;
     try {
       const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + strategyType + "&sector=" + encodeURIComponent(marketSector || "MULTI_ASSET") + "&limit=10");
       const data = await res.json();
