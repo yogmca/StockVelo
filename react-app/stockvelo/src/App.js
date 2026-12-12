@@ -23,7 +23,7 @@ const INITIAL_STOCKS = [
   { token: '3456', symbol: 'TATAMOTORS', tradingSymbol: 'TATAMOTORS-EQ', name: 'Tata Motors Ltd', fallbackPrice: 795.00, tradable: true },
 ];
 
-const API_BASE = 'http://localhost:4000';
+import { API_BASE, WS_BASE } from './config';
 const PAGE_SIZE = 6;
 
 function useWebSocket(url, isLive, onTick) {
@@ -375,7 +375,7 @@ function App() {
     setLiveTicks((prev) => ({ ...prev, [token]: { ...data, timestamp: new Date().toLocaleTimeString() } }));
   }, new Array());
 
-  const { isConnected: marketConnected, error: wsError } = useWebSocket('ws://localhost:4000/api/market-feed/wsocket', isLive, handleTick);
+  const { isConnected: marketConnected, error: wsError } = useWebSocket(WS_BASE + '/api/market-feed/wsocket', isLive, handleTick);
 
   const syncWatchlistWithBackend = (updated) => {
     if (!Array.isArray(updated) || updated.length === 0) return;

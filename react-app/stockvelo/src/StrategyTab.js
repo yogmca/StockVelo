@@ -1,3 +1,4 @@
+import { API_BASE } from './config';
 import React, { useState } from 'react';
 import { computeIndicators } from './strategyEngine';
 const h = React.createElement;
@@ -16,7 +17,7 @@ export default function StrategyTab({
   const fetchPremarketBrief = async () => {
     setBriefLoading(true);
     try {
-      const res = await fetch('http://localhost:4000/api/premarket/brief?t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch(API_BASE + '/api/premarket/brief?t=' + Date.now(), { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setPremarketBrief(data);

@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'stockvelo_ai_brain_v1';
-const API_BASE = 'http://localhost:4000';
+import { API_BASE } from './config';
 
 const DEFAULT_BRAIN_STATE = {
   regimeStats: {
