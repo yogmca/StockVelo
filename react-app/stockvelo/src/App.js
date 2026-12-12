@@ -547,10 +547,19 @@ function calculateTransactionCharges(side, quantity, price, productType = 'DELIV
   return { brokerage, stt, exchange: exchangeCharges, sebi: sebiCharges, stampDuty, gst, total };
 }
 
-const positions = useMemo(() => {
+const [marginResetAt, setMarginResetAt] = useState(() => Number(localStorage.getItem("stockvelo_margin_reset_at") || 0));
+  const resetMarginAndPnL = () => {
+    if (!window.confirm("Reset active Margins & Total " + tradingMode + " P&L to ₹0.00? (History & Backup will be kept)")) return;
+    const nowTs = Date.now();
+    setMarginResetAt(nowTs);
+    try { localStorage.setItem("stockvelo_margin_reset_at", String(nowTs)); } catch {}
+    peakPriceByTokenRef.current = {};
+  };
+  const positions = useMemo(() => {
     const map = {};
 [...orders].reverse().forEach((o) => {
       if (o.status !== "EXECUTED") return;
+      if (marginResetAt > 0 && new Date(o.timestamp || 0).getTime() <= marginResetAt) return;
       const prod = (o.productType || "DELIVERY").toUpperCase();
       const key = o.token + "_" + prod;
       const orderCharges = calculateTransactionCharges(o.side, o.quantity, o.executionPrice, o.productType);
@@ -608,7 +617,7 @@ const positions = useMemo(() => {
         totalPnL: pos.realizedPnL + unrealizedPnL - (pos.totalCharges || 0),
       };
     });
-  }, [orders, getStockPrice]);
+  }, [orders, getStockPrice, marginResetAt]);
 const openPositions = useMemo(() => positions.filter((p) => p.netQty !== 0), [positions]);
 const totalRealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.realizedPnL, 0), [positions]);
 const totalUnrealizedPnL = useMemo(() => positions.reduce((s, p) => s + p.unrealizedPnL, 0), [positions]);
@@ -1425,7 +1434,8 @@ h('span', null, 'Holdings: ', h('strong', null, '₹' + totalHoldingsCurrent.toF
           ),
 h('strong', null, 'Total ' + tradingMode + ' P&L: ',
 h('span', { style: { color: totalPnL >= 0 ? '#0f766e' : '#c62828' } }, (totalPnL >= 0 ? '+' : '') + '₹' + totalPnL.toFixed(2))
-)
+),
+h('button', { onClick: resetMarginAndPnL, title: 'Reset active Margin & P&L to ₹0 without deleting History or Backup', style: { padding: '2px 8px', fontSize: 11, fontWeight: 600, background: '#fff', color: '#475569', border: '1px solid #cbd5e1', borderRadius: 4, cursor: 'pointer' } }, 'Reset Margin & P&L')
 )
 ),
 wsError && h('p', { style: { color: 'red' } }, wsError),
