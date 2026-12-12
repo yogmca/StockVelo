@@ -633,6 +633,15 @@ try {
 useEffect(() => {
   (async () => {
     if (!algoEnabled || squaringOffRef.current) return;
+    const _wkIst = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    if (_wkIst.getDay() === 0 || _wkIst.getDay() === 6) {
+      if (lastLogByToken.current["WEEKEND_PAUSE"] !== "1") {
+        lastLogByToken.current["WEEKEND_PAUSE"] = "1";
+        appendAlgoLog("Weekend pause (Sat/Sun) — strategy & AI evaluation paused until Monday 9:00 AM IST", "INFO");
+      }
+      return;
+    }
+    delete lastLogByToken.current["WEEKEND_PAUSE"];
 
     // ===== Multi-Asset Intraday Cutoff: 3:12 PM IST for NSE, 11:15 PM IST for MCX =====
     if (productType === 'INTRADAY' && openPositions.length > 0) {
