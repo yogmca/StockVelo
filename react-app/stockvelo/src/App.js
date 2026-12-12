@@ -468,7 +468,7 @@ if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   return false;
 }
 if (isAuto && !isClosingOrder) {
-  const d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));const m=d.getHours()*60+d.getMinutes();const M=new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);if(String(inst.exchange||"").toUpperCase()!=="MCX"&&!M.has(String(inst.symbol||"").toUpperCase())&&(m<555||m>=912)){appendAlgoLog("Market Hours Gate: blocked after-hours NSE order on "+inst.symbol,"WARN");return false;}
+  const d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));const m=d.getHours()*60+d.getMinutes();const M=new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);const dow=d.getDay();const isMcxSym=String(inst.exchange||"").toUpperCase()==="MCX"||M.has(String(inst.symbol||"").toUpperCase());if(dow===0||dow===6){appendAlgoLog("Market Hours Gate: weekend (Sat/Sun) market closed for "+inst.symbol,"WARN");return false;}if(!isMcxSym&&(m<555||m>=912)){appendAlgoLog("Market Hours Gate: blocked after-hours NSE order on "+inst.symbol,"WARN");return false;}if(isMcxSym&&(m<540||m>=1395)){appendAlgoLog("Market Hours Gate: MCX closed outside 9:00 AM - 11:15 PM IST for "+inst.symbol,"WARN");return false;}
   const pendingEntries = [];
   const activeCount = curOpen.length + pendingEntries.length;
   const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
