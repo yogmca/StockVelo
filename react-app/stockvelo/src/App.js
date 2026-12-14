@@ -1129,11 +1129,22 @@ let reservedOpenCount = openPositions.length;
     }
   }, [instruments, instrumentByToken]);
 
-    const openTokenKey = Array.from(new Set(openPositions.map((p) => String(p.token)).filter(Boolean))).sort().join(",");
+  const allActiveTokenKey = Array.from(
+    new Set([
+      ...openPositions.map((p) => String(p.token)),
+      ...(algoConfig.selectedTokens || []).map((t) => String(t)),
+      ...instruments.map((i) => String(i.token)),
+    ].filter(Boolean))
+  ).slice(0, 450).sort().join(",");
+
   useEffect(() => {
-    if (!openTokenKey) return;
-    fetch(API_BASE + "/api/market-feed/watchlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokens: openTokenKey.split(",") }) }).catch(() => {});
-  }, [openTokenKey]);
+    if (!allActiveTokenKey || !isLive) return;
+    fetch(API_BASE + "/api/market-feed/watchlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tokens: allActiveTokenKey.split(",") }),
+    }).catch(() => {});
+  }, [allActiveTokenKey, isLive]);
 
   // Continuous 5s Emergency Hard Stop-Loss Watchdog across ALL openPositions
   useEffect(() => {
