@@ -521,20 +521,39 @@ app.post('/api/market-feed/watchlist', async (req, res) => {
       return res.status(400).json({ success: false, message: 'tokens array required' });
     }
     const cleanTokens = Array.from(new Set(["99926000", "99926009", ...tokens.map((t) => String(t).trim()).filter(Boolean)]));
+    const mcxSet = new Set((mcxCommodityCache || []).map((m) => String(m.token)));
+    const nseTokens = cleanTokens.filter((t) => !mcxSet.has(t));
+    const mcxTokens = cleanTokens.filter((t) => mcxSet.has(t));
+
     const activeTokens = (marketWs && typeof marketWs.setWatchlist === 'function')
-      ? marketWs.setWatchlist(cleanTokens)
+      ? marketWs.setWatchlist(nseTokens, 2, 1)
       : cleanTokens;
-    let snapQuotes = []; try { snapQuotes = await fetchSmartApiQuotes(cleanTokens, "NSE"); } catch (qErr) { console.warn("Watchlist quote warning:", qErr.message); }
+    if (mcxTokens.length > 0 && marketWs && typeof marketWs.subscribeTokens === 'function') {
+      marketWs.subscribeTokens(mcxTokens, 1, 2, 5);
+    }
+
+    let snapQuotes = [];
+    try {
+      const [nseQ, mcxQ] = await Promise.all([
+        nseTokens.length ? fetchSmartApiQuotes(nseTokens, "NSE").catch(() => []) : [],
+        mcxTokens.length ? fetchSmartApiQuotes(mcxTokens, "MCX").catch(() => []) : [],
+      ]);
+      snapQuotes = [...(nseQ || []), ...(mcxQ || [])];
+    } catch (qErr) {
+      console.warn("Watchlist quote warning:", qErr.message);
+    }
+
     const byTok = new Map((snapQuotes || []).map((q) => [String(q.token), q]));
     for (const sTok of cleanTokens) {
+      const exch = mcxSet.has(sTok) ? "MCX" : "NSE";
       const existing = byTok.get(sTok);
       if (!existing || !existing.ltp || existing.ltp <= 0) {
         try {
-          const candles = await fetchSmartApiCandles(sTok, "FIVE_MINUTE", 5, null, "NSE");
+          const candles = await fetchSmartApiCandles(sTok, "FIVE_MINUTE", 5, null, exch);
           const last = candles && candles.length ? candles[candles.length - 1] : null;
           if (last && last.close > 0) {
             byTok.set(sTok, {
-              token: sTok, exchange: "NSE", ltp: last.close, open: last.open, high: last.high,
+              token: sTok, exchange: exch, ltp: last.close, open: last.open, high: last.high,
               low: last.low, close: last.close, vwap: last.close, volume: last.volume || 0,
               change: 0, pctChange: 0, totalBuyQty: 0, totalSellQty: 0, buySellImbalance: 0,
             });
@@ -890,7 +909,7 @@ app.post("/api/ai-brain", async (req, res) => {
       await AiBrain.findOneAndUpdate(
         { key: "default" },
         { state, updatedAt: new Date() },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: 'after' }
       );
     }
     res.json({ success: true });

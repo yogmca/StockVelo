@@ -285,9 +285,9 @@ export function attachMcpAndAiBot(app, deps) {
           ]);
           instData = {
             deliveryPct: deliveryPct != null ? deliveryPct : (delivery && delivery.found ? delivery.deliveryPct : null),
-            fiiHoldingPct: fiiHoldingPct != null ? fiiHoldingPct : (holding && holding.found ? holding.fiiHoldingPct : null),
-            diiHoldingPct: diiHoldingPct != null ? diiHoldingPct : (holding && holding.found ? holding.diiHoldingPct : null),
-            promoterHoldingPct: promoterHoldingPct != null ? promoterHoldingPct : (holding && holding.found ? holding.promoterHoldingPct : null),
+            fiiHoldingPct: fiiHoldingPct != null ? fiiHoldingPct : (holding && holding.found && holding.fiiHoldingPct > 0 ? holding.fiiHoldingPct : null),
+            diiHoldingPct: diiHoldingPct != null ? diiHoldingPct : (holding && holding.found && holding.diiHoldingPct > 0 ? holding.diiHoldingPct : null),
+            promoterHoldingPct: promoterHoldingPct != null ? promoterHoldingPct : (holding && holding.found && holding.promoterHoldingPct > 0 ? holding.promoterHoldingPct : null),
             rupeeTurnoverCr: rupeeTurnoverCr != null ? rupeeTurnoverCr : null,
           };
         } else {

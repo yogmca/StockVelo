@@ -1,3 +1,25 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const SESSION_CACHE_FILE = path.resolve(process.cwd(), '.angel_session.json');
+
+function readDiskSession() {
+  try {
+    if (!fs.existsSync(SESSION_CACHE_FILE)) return null;
+    const saved = JSON.parse(fs.readFileSync(SESSION_CACHE_FILE, 'utf8'));
+    const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    if (saved && saved.date === todayIST && saved.data?.jwtToken && saved.data?.feedToken) {
+      return saved.data;
+    }
+  } catch {}
+  return null;
+}
+
+function writeDiskSession(data) {
+  try {
+    const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    fs.writeFileSync(SESSION_CACHE_FILE, JSON.stringify({ date: todayIST, data }, null, 2));
+  } catch {}
+}
 import crypto from 'node:crypto';
 import axios from 'axios';
 import WebSocket from 'ws';
@@ -59,6 +81,7 @@ async function getAngelSession() {
   if (!res.data?.status) {
     throw new Error(`Login failed: ${JSON.stringify(res.data)}`);
   }
+  writeDiskSession(res.data.data);
   return res.data.data;
 }
 
@@ -194,7 +217,10 @@ export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE"
     todate: formatIstDateTime(now),
   };
 
-  const res = await axios.post(candleUrl, payload, {
+  let res;
+  for (let candleAttempt = 0; candleAttempt < 2; candleAttempt++) {
+    try {
+      res = await axios.post(candleUrl, payload, {
     headers: {
       Authorization: `Bearer ${activeToken}`,
       "Content-Type": "application/json",
@@ -208,7 +234,18 @@ export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE"
     },
   });
 
-  const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+      break;
+    } catch (cErr) {
+      if (candleAttempt === 0 && !explicitAuthToken && (cErr.response?.status === 401 || cErr.response?.status === 403)) {
+        sharedRestSession = await getAngelSession(true);
+        activeToken = sharedRestSession.jwtToken;
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
+      throw cErr;
+    }
+  }
+  const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
   // Each row: [timestamp, open, high, low, close, volume]
   return rows.slice(-maxBars).map((r) => ({
     timestamp: r[0],
