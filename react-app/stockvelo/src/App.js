@@ -749,7 +749,7 @@ let reservedOpenCount = openPositions.length;
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
       if (!pos) {
         const _hLen = (priceHistoryRef.current[token] || []).length;
-        if (_hLen < 15 || ind.rsi14 <= 1 || ind.rsi14 >= 99) {
+        if (_hLen < 15) {
           logSkip(token, inst.symbol, "warming up candles (" + _hLen + "/15 bars, RSI=" + ind.rsi14.toFixed(1) + ")");
           continue;
         }
@@ -845,7 +845,7 @@ let reservedOpenCount = openPositions.length;
     if (signal.action && signal.action !== "EXIT") {
       try {
         const histLen = (priceHistoryRef.current[tok] || []).length;
-        const hasEnoughCandles = histLen >= 15 && ind.rsi14 > 1 && ind.rsi14 < 99;
+        const hasEnoughCandles = histLen >= 15;
         if (!hasEnoughCandles) {
           return;
         }
