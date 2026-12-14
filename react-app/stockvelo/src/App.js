@@ -578,7 +578,8 @@ const [marginResetAt, setMarginResetAt] = useState(() => Number(localStorage.get
       if (o.status !== "EXECUTED") return;
       if (marginResetAt > 0 && new Date(o.timestamp || 0).getTime() <= marginResetAt) return;
       const prod = (o.productType || "DELIVERY").toUpperCase();
-      const key = o.token + "_" + prod;
+      const _oDate = new Date(o.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      const key = o.token + "_" + prod + "_" + _oDate;
       const orderCharges = calculateTransactionCharges(o.side, o.quantity, o.executionPrice, o.productType);
       const cur = map[key] || {
         key,
