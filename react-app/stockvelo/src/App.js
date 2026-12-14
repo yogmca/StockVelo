@@ -700,7 +700,7 @@ let reservedOpenCount = openPositions.length;
   // ===== AI: Regime recommendation — called once per loop cycle (max once per minute) ====
   const liveNiftyPct = Number(liveTicks['99926000']?.pctChange || 0);
   const liveNiftyLtp = Number(liveTicks['99926000']?.ltp || 0);
-  const _istR=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));const _mR=_istR.getHours()*60+_istR.getMinutes();const _mcxTicks=(_mR>=930&&_mR<=1405)?Object.values(liveTicks).filter((x)=>Number(x?.ltp)>0&&x?.pctChange!=null):[];const _effPct=_mcxTicks.length>0?(_mcxTicks.reduce((s,x)=>s+Number(x.pctChange||0),0)/_mcxTicks.length):liveNiftyPct;const liveMarketRegime = (_mcxTicks.length===0&&liveNiftyLtp<=0) ? 'SIDEWAYS' : _effPct >= 0.2 ? 'BULLISH' : _effPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
+  const _istR=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));const _mR=_istR.getHours()*60+_istR.getMinutes();const _mcxTicks=(_mR>=930&&_mR<=1405)?Object.entries(liveTicks).filter(([tk,x])=>tk!=='99926000'&&tk!=='99926009'&&Number(x?.ltp)>0&&x?.pctChange!=null).map(([,x])=>x):[];const _effPct=_mcxTicks.length>0?(_mcxTicks.reduce((s,x)=>s+Number(x.pctChange||0),0)/_mcxTicks.length):liveNiftyPct;const liveMarketRegime = (_mcxTicks.length===0&&liveNiftyLtp<=0) ? 'SIDEWAYS' : _effPct >= 0.2 ? 'BULLISH' : _effPct <= -0.2 ? 'BEARISH' : 'SIDEWAYS';
   
   // Compute NIFTY indicators for AI regime recommendation
   const niftyInd = computeIndicators(priceHistoryRef.current['99926000'] || new Array(), liveTicks['99926000'] || {}, liveNiftyLtp || 0);
@@ -826,7 +826,8 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    if (!pos && (!tradeScore.shouldTrade || Number(tradeScore.score) < 55)) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
+    const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? 48 : 55;
+      if (!pos && (!tradeScore.shouldTrade || Number(tradeScore.score) < _minRequiredScore)) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
@@ -940,6 +941,7 @@ let reservedOpenCount = openPositions.length;
         console.error("AI position size error:", err.message);
       }
     }
+    if (qty < 1 && String(inst?.exchange || "").toUpperCase() === "MCX" && !signal.isExit) { qty = 1; }
     if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); continue; }
     if (signal.isExit) {
       if ((exitLockUntilRef.current[token] || 0) > Date.now()) {
