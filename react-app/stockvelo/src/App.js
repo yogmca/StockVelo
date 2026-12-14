@@ -243,7 +243,22 @@ function App() {
     } catch (err) { console.error(err); }
   }, new Array());
 
-  useEffect(() => { fetchOrders(tradingMode); }, [tradingMode, fetchOrders]);
+  useEffect(() => {
+    let active = true;
+    const loadWithRetry = async () => {
+      try {
+        const res = await fetch(API_BASE + '/api/orders?mode=' + tradingMode);
+        const data = await res.json();
+        if (active && data.success && Array.isArray(data.orders)) {
+          setOrders(data.orders);
+          return;
+        }
+      } catch {}
+      if (active) setTimeout(loadWithRetry, 2500);
+    };
+    loadWithRetry();
+    return () => { active = false; };
+  }, [tradingMode]);
 
   
   useEffect(() => {
@@ -1425,11 +1440,87 @@ setOrders(new Array());
   useEffect(() => { refreshLiveHoldings(); }, [refreshLiveHoldings]);
   const [closedArchive, setClosedArchive] = useState([]);
   useEffect(() => {
-    fetch(API_BASE + "/api/closed-positions?mode=" + tradingMode)
-      .then((r) => r.json())
-      .then((d) => { if (d && d.success && Array.isArray(d.items)) setClosedArchive(d.items); })
-      .catch(() => {});
+    let active = true;
+    const loadArchive = () => {
+      fetch(API_BASE + "/api/closed-positions?mode=" + tradingMode)
+        .then((r) => r.json())
+        .then((d) => { if (active && d && d.success && Array.isArray(d.items)) setClosedArchive(d.items); })
+        .catch(() => { if (active) setTimeout(loadArchive, 2500); });
+    };
+    loadArchive();
+    return () => { active = false; };
   }, [tradingMode]);
+
+  useEffect(() => {
+    if (!Array.isArray(orders) || orders.length === 0) return;
+    const histMap = {};
+    [...orders].reverse().forEach((o) => {
+      if (o.status !== "EXECUTED") return;
+      const prod = (o.productType || "DELIVERY").toUpperCase();
+      const key = o.token + "_" + prod;
+      const cur = histMap[key] || { key, token: o.token, symbol: o.symbol, productType: prod, netQty: 0, avgPrice: 0, exitPrice: 0, realizedPnL: 0, lastTs: o.timestamp };
+      const qty = Number(o.quantity);
+      const price = Number(o.executionPrice);
+      cur.lastTs = o.timestamp || cur.lastTs;
+      if (o.side === "BUY") {
+        if (cur.netQty >= 0) {
+          const totalCost = cur.netQty * cur.avgPrice + qty * price;
+          cur.netQty += qty;
+          cur.avgPrice = cur.netQty > 0 ? totalCost / cur.netQty : 0;
+        } else {
+          const closeQty = Math.min(qty, Math.abs(cur.netQty));
+          cur.realizedPnL += (cur.avgPrice - price) * closeQty;
+          cur.exitPrice = price;
+          cur.netQty += qty;
+          if (cur.netQty > 0) cur.avgPrice = price;
+          else if (cur.netQty === 0) cur.avgPrice = 0;
+        }
+      } else {
+        if (cur.netQty <= 0) {
+          const totalProceeds = Math.abs(cur.netQty) * cur.avgPrice + qty * price;
+          cur.netQty -= qty;
+          cur.avgPrice = Math.abs(cur.netQty) > 0 ? totalProceeds / Math.abs(cur.netQty) : 0;
+        } else {
+          const closeQty = Math.min(qty, cur.netQty);
+          cur.realizedPnL += (price - cur.avgPrice) * closeQty;
+          cur.exitPrice = price;
+          cur.netQty -= qty;
+          if (cur.netQty < 0) cur.avgPrice = price;
+          else if (cur.netQty === 0) cur.avgPrice = 0;
+        }
+      }
+      histMap[key] = cur;
+    });
+    const closedFromOrders = Object.values(histMap).filter((p) => p.netQty === 0 && Math.abs(p.realizedPnL || 0) > 0);
+    if (closedFromOrders.length > 0) {
+      setClosedArchive((prev) => {
+        const seen = new Set(prev.map((x) => x.archiveKey));
+        const additions = [];
+        closedFromOrders.forEach((p) => {
+          const dt = new Date(p.lastTs || Date.now());
+          const dStr = dt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+          const tStr = dt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+          const archiveKey = p.key + "_" + dStr + "_" + Math.round(p.realizedPnL * 100);
+          if (!seen.has(archiveKey)) {
+            seen.add(archiveKey);
+            additions.push({
+              archiveKey,
+              mode: tradingMode,
+              productType: p.productType,
+              symbol: p.symbol,
+              token: String(p.token),
+              avgPrice: Number(p.exitPrice || p.avgPrice || 0),
+              exitPrice: Number(p.exitPrice || p.avgPrice || 0),
+              realizedPnL: Number(p.realizedPnL || 0),
+              closedDate: dStr,
+              closedTime: tStr,
+            });
+          }
+        });
+        return additions.length > 0 ? [...additions, ...prev] : prev;
+      });
+    }
+  }, [orders, tradingMode]);
 
   useEffect(() => {
     const closedNow = positions.filter((p) => p.netQty === 0 && (Math.abs(p.realizedPnL || 0) > 0 || p.avgPrice > 0));

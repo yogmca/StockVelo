@@ -443,6 +443,8 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
   let heartbeatTimer = null;
   let reconnectTimer = null;
   let reconnectDelay = 2000;
+  const savedDynamicNse = new Set();
+  const savedDynamicMcx = new Set();
   const maxReconnectDelay = 30000;
   let isManuallyClosed = false;
 
@@ -634,6 +636,18 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
       }, 25000);
 
       subscribeTokens(watchlistTokens, 1);
+      if (savedDynamicNse.size > 0) subscribeTokens([...savedDynamicNse], 1);
+      if (savedDynamicMcx.size > 0) subscribeTokens([...savedDynamicMcx], 5);
+      // Auto-subscribe all cached MCX commodities immediately during evening session (3:30 PM - 11:30 PM IST)
+      try {
+        const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+        const mins = ist.getHours() * 60 + ist.getMinutes();
+        if (mins >= 930 && mins <= 1410 && Array.isArray(cachedMcxInstruments) && cachedMcxInstruments.length > 0) {
+          const autoBootMcxTokens = cachedMcxInstruments.map((m) => String(m.token)).filter(Boolean);
+          autoBootMcxTokens.forEach((t) => savedDynamicMcx.add(t));
+          subscribeTokens(autoBootMcxTokens, 5);
+        }
+      } catch {}
     });
 
     ws.on('message', (data, isBinary) => {
