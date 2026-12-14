@@ -1038,6 +1038,10 @@ let reservedOpenCount = openPositions.length;
       const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
       const mins = ist.getHours() * 60 + ist.getMinutes();
       if (mins >= 930 && mins <= 1405) {
+        setInstruments((prev) => {
+          const mcxInsts = prev.filter((i) => String(i?.exchange || "").toUpperCase() === "MCX");
+          return mcxInsts.length > 0 && mcxInsts.length !== prev.length ? mcxInsts : prev;
+        });
         setAlgoConfig((prev) => {
           const filtered = (prev.selectedTokens || []).filter((t) => {
             const info = instrumentByToken.get(String(t));
