@@ -193,6 +193,8 @@ function App() {
   const peakPriceByTokenRef = useRef({});
   const cooldownUntilRef = useRef({});
   const inFlightTokensRef = useRef(new Set());
+  const exitLockUntilRef = useRef({});
+  const stoppedOutTodayRef = useRef(new Set());
   const pendingAutoOrdersRef = useRef(new Map());
   const openPositionsRef = useRef([]);
   const ordersHydratedRef = useRef(false);
@@ -740,11 +742,18 @@ let reservedOpenCount = openPositions.length;
   for (const token of tradableTokens) {
     const pos = openByToken.get(token);
 
-    if (!pos && (inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); continue; }
+    if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); continue; }
     const inst = instrumentByToken.get(token) || (pos ? { token, symbol: pos.symbol, fallbackPrice: pos.ltp || pos.avgPrice, tradable: true } : null);
     if (!inst || !inst.tradable) { logSkip(token, null, "not in instrument list or not tradable"); continue; }
     const tick = liveTicks[token];
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
+      if (!pos) {
+        const _hLen = (priceHistoryRef.current[token] || []).length;
+        if (_hLen < 15 || ind.rsi14 <= 1 || ind.rsi14 >= 99) {
+          logSkip(token, inst.symbol, "warming up candles (" + _hLen + "/15 bars, RSI=" + ind.rsi14.toFixed(1) + ")");
+          continue;
+        }
+      }
     if (!ind.ltp || ind.ltp <= 0) { logSkip(token, inst.symbol, "no live price data (add to watchlist)"); continue; }
     const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
     const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
