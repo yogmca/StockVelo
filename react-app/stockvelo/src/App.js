@@ -829,6 +829,11 @@ let reservedOpenCount = openPositions.length;
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
     if (signal.action && signal.action !== "EXIT") {
       try {
+        const histLen = (priceHistoryRef.current[tok] || []).length;
+        const hasEnoughCandles = histLen >= 15 && ind.rsi14 > 1 && ind.rsi14 < 99;
+        if (!hasEnoughCandles) {
+          return;
+        }
         const signalRes = await fetch(API_BASE + "/api/ai/strategy-signal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
