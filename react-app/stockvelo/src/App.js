@@ -494,7 +494,7 @@ if (isAuto && !isClosingOrder) {
     appendAlgoLog("Cap Gate: max open positions (" + activeCount + "/" + (algoConfig.maxOpenPositions || 8) + ") reached for " + inst.symbol, "WARN");
     return false;
   }
-  if (!(String(inst?.exchange || exchange || "").toUpperCase() === "MCX" && Number(quantity) === 1) && (existingStockCap + orderNotional > Number(algoConfig.maxCapitalPerTrade || 15000) * 1.15)) {
+  if (existingStockCap + orderNotional > Number(algoConfig.maxCapitalPerTrade || 15000) * 1.15) {
     appendAlgoLog("Cap Gate: per-stock limit (₹" + Math.round(existingStockCap + orderNotional) + ") exceeded for " + inst.symbol, "WARN");
     return false;
   }
@@ -956,7 +956,6 @@ let reservedOpenCount = openPositions.length;
         console.error("AI position size error:", err.message);
       }
     }
-    if (qty < 1 && String(inst?.exchange || "").toUpperCase() === "MCX" && !signal.isExit) { qty = 1; }
     if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); continue; }
     if (signal.isExit) {
       if ((exitLockUntilRef.current[token] || 0) > Date.now()) {
