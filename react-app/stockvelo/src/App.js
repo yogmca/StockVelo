@@ -479,7 +479,7 @@ if (isAuto && !isClosingOrder) {
     appendAlgoLog("Cap Gate: max open positions (" + activeCount + "/" + (algoConfig.maxOpenPositions || 8) + ") reached for " + inst.symbol, "WARN");
     return false;
   }
-  if (existingStockCap + orderNotional > Number(algoConfig.maxCapitalPerTrade || 15000) * 1.15) {
+  if (!(String(inst?.exchange || exchange || "").toUpperCase() === "MCX" && Number(quantity) === 1) && (existingStockCap + orderNotional > Number(algoConfig.maxCapitalPerTrade || 15000) * 1.15)) {
     appendAlgoLog("Cap Gate: per-stock limit (₹" + Math.round(existingStockCap + orderNotional) + ") exceeded for " + inst.symbol, "WARN");
     return false;
   }
@@ -1018,6 +1018,28 @@ let reservedOpenCount = openPositions.length;
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
 
   
+  useEffect(() => {
+    const enforceMcxOnlyWindow = () => {
+      const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const mins = ist.getHours() * 60 + ist.getMinutes();
+      if (mins >= 930 && mins <= 1405) {
+        setAlgoConfig((prev) => {
+          const filtered = (prev.selectedTokens || []).filter((t) => {
+            const info = instrumentByToken.get(String(t));
+            return String(info?.exchange || "").toUpperCase() === "MCX";
+          });
+          if (filtered.length !== (prev.selectedTokens || []).length) {
+            return { ...prev, selectedTokens: filtered };
+          }
+          return prev;
+        });
+      }
+    };
+    enforceMcxOnlyWindow();
+    const id = setInterval(enforceMcxOnlyWindow, 5000);
+    return () => clearInterval(id);
+  }, [instrumentByToken]);
+
   const seededTokensRef = useRef(new Set());
   const seedAttemptsRef = useRef({});
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
