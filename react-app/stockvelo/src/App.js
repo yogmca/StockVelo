@@ -826,7 +826,7 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? 48 : 55;
+    const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? 42 : 55;
       if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
@@ -1055,6 +1055,17 @@ let reservedOpenCount = openPositions.length;
   }, [angelAuthToken, appendAlgoLog, instrumentByToken]);
 
   useEffect(() => {
+    const _istPrune = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    const _pruneMins = _istPrune.getHours() * 60 + _istPrune.getMinutes();
+    if (_pruneMins >= 930 && _pruneMins <= 1405 && algoConfig.selectedTokens.length > 0) {
+      const mcxOnly = algoConfig.selectedTokens.filter((t) => {
+        const info = instrumentByToken.get(String(t));
+        return String(info?.exchange || "").toUpperCase() === "MCX";
+      });
+      if (mcxOnly.length > 0 && mcxOnly.length !== algoConfig.selectedTokens.length) {
+        setAlgoConfig((prev) => ({ ...prev, selectedTokens: mcxOnly }));
+      }
+    }
     if (algoEnabled && algoConfig.selectedTokens.length > 0) {
       seedHistoricalCandles(algoConfig.selectedTokens);
     }
