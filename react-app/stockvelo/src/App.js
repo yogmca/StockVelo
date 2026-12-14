@@ -888,7 +888,8 @@ let reservedOpenCount = openPositions.length;
             cooldownUntilRef.current[token] = Date.now() + 30000;
             continue;
           }
-          appendAlgoLog("AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence, "INFO");
+          const vetoNote = signalData.signal.llmVeto ? " | " + signalData.signal.llmVeto.provider + ": " + signalData.signal.llmVeto.reason : "";
+            appendAlgoLog("AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence + vetoNote, "INFO");
         }
       } catch (err) {
         console.error("AI strategy signal error:", err.message);
