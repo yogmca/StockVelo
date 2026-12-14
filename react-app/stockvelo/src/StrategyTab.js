@@ -1,5 +1,5 @@
 import { API_BASE } from './config';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { computeIndicators } from './strategyEngine';
 const h = React.createElement;
 
@@ -14,6 +14,69 @@ export default function StrategyTab({
   squareOffAll, openPositions,
 }) {
   const [briefLoading, setBriefLoading] = useState(false);
+  const [scanPage, setScanPage] = useState(1);
+  const [scanLimit, setScanLimit] = useState(20);
+  const [scanSearch, setScanSearch] = useState('');
+  const [dbScanData, setDbScanData] = useState({ rows: [], total: 0, totalPages: 1, tradingDate: '' });
+
+  const fetchDbScanner = async (p = scanPage, lim = scanLimit, q = scanSearch) => {
+    try {
+      const params = new URLSearchParams({ page: String(p), limit: String(lim), search: q });
+      const res = await fetch(API_BASE + '/api/scanner?' + params.toString());
+      const data = await res.json();
+      if (data.success) {
+        setDbScanData({ rows: data.rows || [], total: data.total || 0, totalPages: data.totalPages || 1, tradingDate: data.tradingDate || '' });
+      }
+    } catch (e) {}
+  };
+
+  const handleClearEodScanner = async () => {
+    if (!window.confirm('Clear all stored scanner records for today (EOD)?')) return;
+    await fetch(API_BASE + '/api/scanner/clear', { method: 'DELETE' });
+    setScanPage(1);
+    fetchDbScanner(1, scanLimit, scanSearch);
+  };
+
+  useEffect(() => {
+    fetchDbScanner(scanPage, scanLimit, scanSearch);
+  }, [scanPage, scanLimit, scanSearch]);
+
+  useEffect(() => {
+    const syncToDb = async () => {
+      const valid = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
+      const tokens = valid.length > 0 ? valid : instruments.filter((i) => i.tradable).map((i) => String(i.token));
+      const items = tokens.map((token) => {
+        const inst = instrumentByToken.get(token);
+        if (!inst) return null;
+        const ind = computeIndicators(priceHistoryRef.current[token] || [], liveTicks[token], inst.fallbackPrice);
+        return {
+          token,
+          symbol: inst.symbol,
+          ltp: ind.ltp,
+          vwap: ind.vwap,
+          ema20: ind.ema20,
+          ema50: ind.ema50,
+          rsi14: ind.rsi14,
+          adx14: ind.adx14,
+          bbLower: ind.bb.lower,
+          bbUpper: ind.bb.upper,
+        };
+      }).filter(Boolean);
+
+      if (items.length > 0) {
+        await fetch(API_BASE + '/api/scanner/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+        }).catch(() => {});
+        fetchDbScanner(scanPage, scanLimit, scanSearch);
+      }
+    };
+
+    syncToDb();
+    const timer = setInterval(syncToDb, 5000);
+    return () => clearInterval(timer);
+  }, [algoConfig.selectedTokens, instruments, scanPage, scanLimit, scanSearch]);
   const fetchPremarketBrief = async () => {
     setBriefLoading(true);
     try {
@@ -240,45 +303,110 @@ export default function StrategyTab({
       numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000')
     ),
     (() => {
-      const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
-      const displayTokens = validSelected.length > 0 ? validSelected : instruments.filter((i) => i.tradable).slice(0, 10).map((i) => String(i.token));
-      return h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
-        h('strong', { style: { fontSize: 13, display: 'block', marginBottom: 8 } }, 'Monitored Stocks & Live Indicator Telemetry (' + displayTokens.length + ' active):'),
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
-        instruments.filter((i) => i.tradable).map((inst) => {
-          const active = algoConfig.selectedTokens.includes(inst.token);
-          return h('button', {
-            key: inst.token,
-            onClick: () => toggleAlgoToken(inst.token),
-            style: { padding: '4px 8px', borderRadius: 4, border: active ? '1px solid #0f766e' : '1px solid #ccc', background: active ? '#d1fae5' : '#f9fafb', fontSize: 12, cursor: 'pointer' },
-          }, (active ? '✓ ' : '+ ') + inst.symbol);
-        })
-      ),
-      h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' } },
-        h('thead', null,
-          h('tr', { style: { borderBottom: '1px solid #ddd', background: '#f9fafb' } },
-            ['Stock', 'LTP', 'VWAP', 'EMA 20/50', 'RSI(14)', 'ADX(14)', 'BB Band'].map((col) => h('th', { key: col, style: { padding: 6 } }, col))
+        const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
+        const displayTokens = validSelected.length > 0 ? validSelected : instruments.filter((i) => i.tradable).slice(0, 10).map((i) => String(i.token));
+        const usingDb = dbScanData.rows && dbScanData.rows.length > 0;
+        const totalItems = usingDb ? dbScanData.total : displayTokens.length;
+        const totalPages = usingDb ? dbScanData.totalPages : Math.max(1, Math.ceil(displayTokens.length / scanLimit));
+        const fallbackSlice = displayTokens.slice((scanPage - 1) * scanLimit, scanPage * scanLimit);
+
+        return h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
+            h('strong', { style: { fontSize: 13 } }, 'Monitored Stocks & Live Indicator Telemetry (' + totalItems + ' stored in DB' + (dbScanData.tradingDate ? ' • ' + dbScanData.tradingDate : '') + '):'),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+              h('input', {
+                type: 'text',
+                placeholder: 'Search symbol...',
+                value: scanSearch,
+                onChange: (e) => { setScanSearch(e.target.value); setScanPage(1); },
+                style: { padding: '4px 8px', fontSize: 12, borderRadius: 4, border: '1px solid #ccc', width: 140 }
+              }),
+              h('select', {
+                value: scanLimit,
+                onChange: (e) => { setScanLimit(Number(e.target.value)); setScanPage(1); },
+                style: { padding: '4px 6px', fontSize: 12, borderRadius: 4, border: '1px solid #ccc' }
+              },
+                h('option', { value: 15 }, '15 / page'),
+                h('option', { value: 20 }, '20 / page'),
+                h('option', { value: 50 }, '50 / page')
+              ),
+              h('button', {
+                onClick: handleClearEodScanner,
+                style: { padding: '4px 8px', fontSize: 12, background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }
+              }, 'Clear EOD')
+            )
+          ),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
+            instruments.filter((i) => i.tradable).slice(0, 40).map((inst) => {
+              const active = algoConfig.selectedTokens.includes(inst.token);
+              return h('button', {
+                key: inst.token,
+                onClick: () => toggleAlgoToken(inst.token),
+                style: { padding: '4px 8px', borderRadius: 4, border: active ? '1px solid #0f766e' : '1px solid #ccc', background: active ? '#d1fae5' : '#f9fafb', fontSize: 12, cursor: 'pointer' },
+              }, (active ? '✓ ' : '+ ') + inst.symbol);
+            })
+          ),
+          h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' } },
+            h('thead', null,
+              h('tr', { style: { borderBottom: '1px solid #ddd', background: '#f9fafb' } },
+                ['Stock', 'LTP', 'VWAP', 'EMA 20/50', 'RSI(14)', 'ADX(14)', 'BB Band'].map((col) => h('th', { key: col, style: { padding: 6 } }, col))
+              )
+            ),
+            h('tbody', null,
+              usingDb
+                ? dbScanData.rows.map((row) => {
+                    const liveInd = liveTicks[row.token] && instrumentByToken.get(row.token)
+                      ? computeIndicators(priceHistoryRef.current[row.token] || [], liveTicks[row.token], row.ltp)
+                      : null;
+                    const ltp = liveInd ? liveInd.ltp : row.ltp;
+                    const vwap = liveInd ? liveInd.vwap : row.vwap;
+                    const ema20 = liveInd ? liveInd.ema20 : row.ema20;
+                    const ema50 = liveInd ? liveInd.ema50 : row.ema50;
+                    const rsi14 = liveInd ? liveInd.rsi14 : row.rsi14;
+                    const adx14 = liveInd ? liveInd.adx14 : row.adx14;
+                    const bbLower = liveInd ? liveInd.bb.lower : row.bbLower;
+                    const bbUpper = liveInd ? liveInd.bb.upper : row.bbUpper;
+                    return h('tr', { key: row.token || row._id, style: { borderBottom: '1px solid #eee' } },
+                      h('td', { style: { padding: 6 } }, h('strong', null, row.symbol)),
+                      h('td', { style: { padding: 6 } }, '₹' + Number(ltp).toFixed(2)),
+                      h('td', { style: { padding: 6 } }, '₹' + Number(vwap).toFixed(2)),
+                      h('td', { style: { padding: 6 } }, Number(ema20).toFixed(1) + ' / ' + Number(ema50).toFixed(1)),
+                      h('td', { style: { padding: 6 } }, Number(rsi14).toFixed(1)),
+                      h('td', { style: { padding: 6 } }, Number(adx14).toFixed(1)),
+                      h('td', { style: { padding: 6 } }, '₹' + Number(bbLower).toFixed(1) + ' - ₹' + Number(bbUpper).toFixed(1))
+                    );
+                  })
+                : fallbackSlice.map((token) => {
+                    const inst = instrumentByToken.get(token);
+                    if (!inst) return null;
+                    const ind = computeIndicators(priceHistoryRef.current[token] || [], liveTicks[token], inst.fallbackPrice);
+                    return h('tr', { key: token, style: { borderBottom: '1px solid #eee' } },
+                      h('td', { style: { padding: 6 } }, h('strong', null, inst.symbol)),
+                      h('td', { style: { padding: 6 } }, '₹' + ind.ltp.toFixed(2)),
+                      h('td', { style: { padding: 6 } }, '₹' + ind.vwap.toFixed(2)),
+                      h('td', { style: { padding: 6 } }, ind.ema20.toFixed(1) + ' / ' + ind.ema50.toFixed(1)),
+                      h('td', { style: { padding: 6 } }, ind.rsi14.toFixed(1)),
+                      h('td', { style: { padding: 6 } }, ind.adx14.toFixed(1)),
+                      h('td', { style: { padding: 6 } }, '₹' + ind.bb.lower.toFixed(1) + ' - ₹' + ind.bb.upper.toFixed(1))
+                    );
+                  })
+            )
+          ),
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 12 } },
+            h('button', {
+              disabled: scanPage <= 1,
+              onClick: () => setScanPage((p) => Math.max(1, p - 1)),
+              style: { padding: '4px 10px', cursor: scanPage <= 1 ? 'not-allowed' : 'pointer' }
+            }, '← Prev'),
+            h('span', null, 'Page ' + scanPage + ' of ' + totalPages + ' (' + totalItems + ' total)'),
+            h('button', {
+              disabled: scanPage >= totalPages,
+              onClick: () => setScanPage((p) => Math.min(totalPages, p + 1)),
+              style: { padding: '4px 10px', cursor: scanPage >= totalPages ? 'not-allowed' : 'pointer' }
+            }, 'Next →')
           )
-        ),
-        h('tbody', null,
-          displayTokens.map((token) => {
-            const inst = instrumentByToken.get(token);
-            if (!inst) return null;
-            const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), liveTicks[token], inst.fallbackPrice);
-            return h('tr', { key: token, style: { borderBottom: '1px solid #eee' } },
-              h('td', { style: { padding: 6 } }, h('strong', null, inst.symbol)),
-              h('td', { style: { padding: 6 } }, '₹' + ind.ltp.toFixed(2)),
-              h('td', { style: { padding: 6 } }, '₹' + ind.vwap.toFixed(2)),
-              h('td', { style: { padding: 6 } }, ind.ema20.toFixed(1) + ' / ' + ind.ema50.toFixed(1)),
-              h('td', { style: { padding: 6 } }, ind.rsi14.toFixed(1)),
-              h('td', { style: { padding: 6 } }, ind.adx14.toFixed(1)),
-              h('td', { style: { padding: 6 } }, '₹' + ind.bb.lower.toFixed(1) + ' - ₹' + ind.bb.upper.toFixed(1))
-            );
-          })
-        )
-      )
-      );
-    })(),
+        );
+      })(),
     h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
         h('strong', null, 'Strategy Log (' + algoLogs.length + ')'),

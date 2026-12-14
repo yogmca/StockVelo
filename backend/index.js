@@ -588,7 +588,7 @@ async function loadNseScripMaster() {
     const host = ["margincalculator", "angelbroking", "com"].join(".");
         const filePath = ["OpenAPI_File", "files", "OpenAPIScripMaster.json"].join("/");
         const masterUrl = "https:/" + "/" + host + "/" + filePath;
-    const response = await axios.get(masterUrl, { timeout: 60000, maxContentLength: Infinity, maxBodyLength: Infinity });
+    const response = await axios.get(masterUrl, { timeout: 60000, maxContentLength: Infinity, maxBodyLength: Infinity, headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" } });
     if (Array.isArray(response.data)) {
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
@@ -1123,6 +1123,119 @@ attachMcpAndAiBot(app, {
     return memoryAiBrain || null;
   },
 });
+
+
+// ===== Daily Monitored Stocks & Telemetry DB Persistence (EOD Cleared) =====
+const scanSnapshotSchema = new mongoose.Schema({
+  tradingDate: { type: String, required: true, index: true },
+  token: { type: String, required: true },
+  symbol: { type: String, required: true, index: true },
+  ltp: { type: Number, default: 0 },
+  vwap: { type: Number, default: 0 },
+  ema20: { type: Number, default: 0 },
+  ema50: { type: Number, default: 0 },
+  rsi14: { type: Number, default: 0 },
+  adx14: { type: Number, default: 0 },
+  bbLower: { type: Number, default: 0 },
+  bbUpper: { type: Number, default: 0 },
+  updatedAt: { type: Date, default: Date.now },
+});
+scanSnapshotSchema.index({ tradingDate: 1, token: 1 }, { unique: true });
+const ScanSnapshot = mongoose.models.ScanSnapshot || mongoose.model('ScanSnapshot', scanSnapshotSchema);
+
+function getISTTradingDate() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+app.post('/api/scanner/sync', async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!items.length || (typeof dbConnected !== 'undefined' && !dbConnected)) {
+      return res.json({ success: true, synced: 0 });
+    }
+    const tradingDate = getISTTradingDate();
+    const ops = items.map((it) => ({
+      updateOne: {
+        filter: { tradingDate, token: String(it.token) },
+        update: {
+          $set: {
+            symbol: String(it.symbol || ''),
+            ltp: Number(it.ltp || 0),
+            vwap: Number(it.vwap || 0),
+            ema20: Number(it.ema20 || 0),
+            ema50: Number(it.ema50 || 0),
+            rsi14: Number(it.rsi14 || 0),
+            adx14: Number(it.adx14 || 0),
+            bbLower: Number(it.bbLower || 0),
+            bbUpper: Number(it.bbUpper || 0),
+            updatedAt: new Date(),
+          },
+        },
+        upsert: true,
+      },
+    }));
+    await ScanSnapshot.bulkWrite(ops, { ordered: false });
+    res.json({ success: true, synced: items.length });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.get('/api/scanner', async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(5, parseInt(req.query.limit, 10) || 20));
+    const search = String(req.query.search || '').trim();
+    const tradingDate = String(req.query.date || getISTTradingDate());
+
+    const query = { tradingDate };
+    if (search) {
+      query.symbol = { $regex: search, $options: 'i' };
+    }
+
+    const [rows, total] = await Promise.all([
+      ScanSnapshot.find(query).sort({ symbol: 1 }).skip((page - 1) * limit).limit(limit).lean(),
+      ScanSnapshot.countDocuments(query),
+    ]);
+
+    res.json({
+      success: true,
+      tradingDate,
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      rows,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/scanner/clear', async (req, res) => {
+  try {
+    const filter = req.query.date ? { tradingDate: String(req.query.date) } : {};
+    const result = await ScanSnapshot.deleteMany(filter);
+    res.json({ success: true, deletedCount: result.deletedCount });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Automated End-of-Day cleanup at 23:55 IST (after NSE & MCX close)
+setInterval(async () => {
+  try {
+    const nowIST = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    if (nowIST.getHours() === 23 && nowIST.getMinutes() === 55) {
+      const today = getISTTradingDate();
+      const resDel = await ScanSnapshot.deleteMany({ tradingDate: today });
+      if (resDel.deletedCount > 0) {
+        console.log('EOD Cleanup: Cleared ' + resDel.deletedCount + ' scanner rows for ' + today);
+      }
+    }
+  } catch (e) {}
+}, 60 * 1000);
+
 
 httpserver.listen(PORT, () => {
   console.log('🚀 Server running on port ' + PORT);

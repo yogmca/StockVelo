@@ -173,7 +173,12 @@ export function attachMcpAndAiBot(app, deps) {
       } else {
         pool = nse.filter((i) => i.tradable && i.tradingSymbol?.endsWith('-EQ')).slice(0, 40);
       }
-      const quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
+      let quotes = [];
+        try {
+          quotes = await fetchSmartApiQuotes(pool.slice(0, 20).map((p) => p.token), exch);
+        } catch (sErr) {
+          console.warn('scan_market_sector quotes warning:', sErr.message);
+        }
       const byTok = new Map(quotes.map((q) => [String(q.token), q]));
       const RUPEE_TURNOVER_CR = Number(process.env.RUPEE_TURNOVER_CR || 5); // ₹ crore minimum rupee turnover
       const RUPEE_TURNOVER_FILTER = RUPEE_TURNOVER_CR * 10000000; // ₹5,00,00,000 default
@@ -738,7 +743,7 @@ export function attachMcpAndAiBot(app, deps) {
       mode: z.enum(['PAPER', 'LIVE']).default('PAPER'),
     },
     async ({ clientId, mode }) => ({
-      content: [{ type: 'text', text: JSON.stringify(await tools.get_portfolio_summary({ clientId, mode }), null, 2) }],
+      content: [{ type: 'text', text: JSON.stringify(await safeRunTool(tools.get_portfolio_summary, { clientId, mode }), null, 2) }],
     })
   );
 
@@ -858,22 +863,39 @@ export function attachMcpAndAiBot(app, deps) {
         if (matchedPrev.length > 0) candidateSymbols = [matchedPrev[matchedPrev.length - 1]];
       }
 
-      const toolContext = {};
+      
+        const safeRunTool = async (fn, arg) => {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              return await fn(arg);
+            } catch (e) {
+              if (attempt === 0 && String(e.message).includes('403')) {
+                await new Promise((r) => setTimeout(r, 650));
+                continue;
+              }
+              console.warn('MCP tool fallback:', e.message);
+              return null;
+            }
+          }
+          return null;
+        };
+
+        const toolContext = {};
       if (/PORTFOLIO|POSITION|ORDER|P&L|PNL|BRAIN|HISTORY/i.test(question)) {
         toolContext.portfolio = await tools.get_portfolio_summary({ clientId, mode });
       }
       if (/GOLD|SILVER|COPPER|METAL/i.test(question)) {
-        toolContext.metalsScan = await tools.scan_market_sector({ sector: 'METALS_GOLD_SILVER', limit: 5 });
+        toolContext.metalsScan = await safeRunTool(tools.scan_market_sector, { sector: 'METALS_GOLD_SILVER', limit: 5 });
       }
       if (/MCX|COMMODIT/i.test(question)) {
-        toolContext.mcxScan = await tools.scan_market_sector({ sector: 'MCX_COMMODITIES', limit: 5 });
+        toolContext.mcxScan = await safeRunTool(tools.scan_market_sector, { sector: 'MCX_COMMODITIES', limit: 5 });
       }
       if (/TOP|SCAN|MOVER|GAIN|BEST/i.test(question) && !toolContext.metalsScan && !toolContext.mcxScan) {
-        toolContext.topScan = await tools.scan_market_sector({ sector: 'ALL_NSE', limit: 5 });
+        toolContext.topScan = await safeRunTool(tools.scan_market_sector, { sector: 'ALL_NSE', limit: 5 });
       }
 
       for (const sym of candidateSymbols.slice(0, 2)) {
-        const tech = await tools.analyze_stock_technicals({ symbol: sym });
+        const tech = await safeRunTool(tools.analyze_stock_technicals, { symbol: sym });
         if (tech && tech.ltp) {
           toolContext[sym] = tech;
         }
@@ -891,7 +913,7 @@ export function attachMcpAndAiBot(app, deps) {
       }
 
       if (Object.keys(toolContext).length === 0) {
-        toolContext.marketOverview = await tools.scan_market_sector({ sector: "ALL_NSE", limit: 6 });
+        toolContext.marketOverview = await safeRunTool(tools.scan_market_sector, { sector: "ALL_NSE", limit: 6 });
       }
 
                   // 1st Priority: Local Ollama (http://127.0.0.1:11434) when running on Mac
