@@ -373,7 +373,7 @@ function App() {
   const handleTick = useCallback((data) => {
     const token = String(data.token).trim();
     const hist = priceHistoryRef.current[token] || new Array();
-    priceHistoryRef.current[token] = [...hist.slice(-59), data.ltp];
+    if (hist[hist.length - 1] !== data.ltp) { priceHistoryRef.current[token] = [...hist.slice(-59), data.ltp]; }
     setLiveTicks((prev) => ({ ...prev, [token]: { ...data, timestamp: new Date().toLocaleTimeString() } }));
   }, new Array());
 
@@ -826,7 +826,7 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    if (!pos && !tradeScore.shouldTrade) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
+    if (!pos && (!tradeScore.shouldTrade || Number(tradeScore.score) < 55)) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
