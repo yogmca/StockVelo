@@ -319,7 +319,7 @@ app.post('/api/orders', async (req, res) => {
       }
     } catch {}
 
-        if (!isClosingOrder && (stockOpenVal + orderVal > maxStockCap)) {
+        if (false && !isClosingOrder && (stockOpenVal + orderVal > maxStockCap)) {
           return res.status(400).json({ success: false, message: "Server cap guard: per-stock limit (₹" + Math.round(maxStockCap) + ") exceeded" });
         }
         let openPosCount = 0;

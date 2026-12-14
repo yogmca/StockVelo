@@ -842,7 +842,14 @@ let reservedOpenCount = openPositions.length;
     cooldownUntilRef.current[token] = Date.now() + 8000;
 
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
-    if (signal.action && signal.action !== "EXIT") {
+    const _istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+        const _istMins = _istNow.getHours() * 60 + _istNow.getMinutes();
+        const isPastIntradayEntryCutoff = productType === "INTRADAY" && !signal.isExit && _istMins >= 905;
+        if (isPastIntradayEntryCutoff) {
+          logSkip(token, inst.symbol, "blocked new Intraday entry after 3:05 PM IST");
+          continue;
+        }
+        if (signal.action && signal.action !== "EXIT") {
       try {
         const histLen = (priceHistoryRef.current[tok] || []).length;
         const hasEnoughCandles = histLen >= 15;
