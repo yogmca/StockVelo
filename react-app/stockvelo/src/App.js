@@ -969,9 +969,8 @@ let reservedOpenCount = openPositions.length;
   
   const seededTokensRef = useRef(new Set());
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
-    const unseeded = [...new Set(tokensToSeed.map(String))].filter((t) => t !== "99926000" && !seededTokensRef.current.has(t)).slice(0, 120);
+    const unseeded = [...new Set(tokensToSeed.map(String))].filter((t) => t !== "99926000" && !seededTokensRef.current.has(t)).slice(0, 15);
     if (!unseeded.length) return;
-    unseeded.forEach((t) => seededTokensRef.current.add(t));
     try {
       const res = await fetch(API_BASE + "/api/market/candles/seed", {
         method: "POST",
@@ -981,6 +980,7 @@ let reservedOpenCount = openPositions.length;
       const data = await res.json();
       if (data.success && data.historyMap) {
         Object.entries(data.historyMap).forEach(([tok, closes]) => {
+          seededTokensRef.current.add(String(tok));
           if (Array.isArray(closes) && closes.length > 0) {
             const existing = priceHistoryRef.current[tok] || [];
             priceHistoryRef.current[tok] = [...closes, ...existing].slice(-50);

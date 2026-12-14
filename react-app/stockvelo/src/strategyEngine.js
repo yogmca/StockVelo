@@ -237,19 +237,21 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     }
   }
 
-  // ===== FALLBACK: Basic momentum entry when no strict strategy matches =====
-  // Allows intraday entries on stocks with upward momentum even if specific strategy conditions aren't perfectly met
+  // ===== STRICT MOMENTUM FALLBACK: Only high-conviction, liquid, volatile setups =====
   if (netQty === 0 && ltp > 0 && vwap > 0) {
+    const sym = String(tick?.symbol || '').toUpperCase();
+    const isEtfOrIndex = /(BEES|IETF|ETF|CASE|SML250|NIFTY|SENSEX|MIDCAP|SMALLCAP|LIQUID)/i.test(sym);
+    const atrPct = ind?.atr14 > 0 ? (ind.atr14 / ltp) * 100 : 0;
     const pctChange = tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0);
-    const rsiOk = rsi14 >= 30 && rsi14 <= 75;
-    const momentumUp = pctChange > 0 || imbalance > 0;
-    const aboveVwap = ltp >= vwap * 0.995; // within 0.5% of VWAP counts as above
+    const rsiOk = rsi14 >= 52 && rsi14 <= 70;
+    const strongMomentum = pctChange >= 0.5 && imbalance >= 12 && ltp > vwap * 1.002 && ema20 > ema50;
+    const enoughVolatility = atrPct >= 0.45 && adx14 >= 20;
 
-    if (aboveVwap && rsiOk && momentumUp) {
+    if (!isEtfOrIndex && rsiOk && strongMomentum && enoughVolatility) {
       return {
         action: 'BUY',
         isExit: false,
-        reason: 'Momentum fallback BUY (' + pctChange.toFixed(2) + '% vs VWAP | RSI=' + rsi14.toFixed(1) + ' | Imbalance=' + imbalance.toFixed(1) + '%)',
+        reason: 'High-conviction momentum BUY (' + pctChange.toFixed(2) + '% | RSI=' + rsi14.toFixed(1) + ' | Imb=+' + imbalance.toFixed(1) + '% | ATR=' + atrPct.toFixed(2) + '%)',
       };
     }
   }
