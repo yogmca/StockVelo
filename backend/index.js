@@ -306,7 +306,20 @@ app.post('/api/orders', async (req, res) => {
         let totalOpenVal = 0;
         for (const v of netByKey.values()) totalOpenVal += Math.abs(v.netQty) * v.avgPrice;
         if (isClosing) totalOpenVal = Math.max(0, totalOpenVal - Math.abs(curPos.netQty) * curPos.avgPrice);
-        if (stockOpenVal + orderVal > maxStockCap) {
+
+    let isClosingOrder = false;
+    try {
+      const existingOrders = dbConnected
+        ? await Order.find({ clientId: req.body?.clientId || 'default', mode, token: String(token), status: 'EXECUTED' }).lean()
+        : (typeof memoryOrders !== 'undefined' ? memoryOrders.filter((o) => o.mode === mode && String(o.token) === String(token)) : []);
+      const netQty = existingOrders.reduce((sum, o) => sum + (o.side === 'BUY' ? Number(o.quantity) : -Number(o.quantity)), 0);
+      if ((netQty > 0 && String(side).toUpperCase() === 'SELL' && qty <= Math.abs(netQty)) ||
+          (netQty < 0 && String(side).toUpperCase() === 'BUY' && qty <= Math.abs(netQty))) {
+        isClosingOrder = true;
+      }
+    } catch {}
+
+        if (!isClosingOrder && (stockOpenVal + orderVal > maxStockCap)) {
           return res.status(400).json({ success: false, message: "Server cap guard: per-stock limit (₹" + Math.round(maxStockCap) + ") exceeded" });
         }
         let openPosCount = 0;

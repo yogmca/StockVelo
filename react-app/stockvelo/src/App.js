@@ -763,10 +763,16 @@ let reservedOpenCount = openPositions.length;
         const exitQty = Math.abs(pos.netQty);
         appendAlgoLog("EMERGENCY STOP-LOSS: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (loss -" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
         try {
-          await executeOrder({ token, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true });
-          const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
-          setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { strategyMode: strategyType, symbol: inst.symbol, regime: activeRegimeByTokenRef.current[token] || strategyType, realizedPnL: realized, reason: "Emergency Hard Stop-Loss" }));
-          delete peakPriceByTokenRef.current[token];
+          const execOk = await executeOrder({ token, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true });
+          if (execOk) {
+            const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
+            if (realized < 0) consecutiveLossRef.current += 1;
+            else consecutiveLossRef.current = 0;
+            setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { strategyMode: strategyType, symbol: inst.symbol, regime: activeRegimeByTokenRef.current[token] || strategyType, realizedPnL: realized, reason: "Emergency Hard Stop-Loss" }));
+            delete peakPriceByTokenRef.current[token];
+          } else {
+            cooldownUntilRef.current[token] = Date.now() + 15000;
+          }
         } finally {
           inFlightTokensRef.current.delete(token);
         }
@@ -833,6 +839,23 @@ let reservedOpenCount = openPositions.length;
         const hasEnoughCandles = histLen >= 15 && ind.rsi14 > 1 && ind.rsi14 < 99;
         if (!hasEnoughCandles) {
           return;
+        }
+        const isBearishLongBlocked = (() => {
+          if (productType !== "INTRADAY" || liveMarketRegime !== "BEARISH" || signal.action !== "BUY" || signal.isExit) return false;
+          const stkPct = Number(tick?.pctChange ?? (ind.vwap > 0 ? ((ind.ltp - ind.vwap) / ind.vwap) * 100 : 0));
+          const stkImb = Number(tick?.buySellImbalance ?? 0);
+          const hasRelativeStrength =
+            stkPct >= 0.75 &&
+            ind.ltp > ind.vwap * 1.002 &&
+            ind.ltp > ind.ema20 &&
+            ind.ema20 > ind.ema50 &&
+            ind.adx14 >= 22 &&
+            stkImb >= 10;
+          return !hasRelativeStrength;
+        })();
+        if (isBearishLongBlocked) {
+          logSkip(token, inst.symbol, "blocked weak LONG in BEARISH market (needs >=+0.75%, >VWAP, EMA20>50, ADX>=22)");
+          continue;
         }
         const signalRes = await fetch(API_BASE + "/api/ai/strategy-signal", {
           method: "POST",
