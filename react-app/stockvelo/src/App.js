@@ -827,7 +827,7 @@ let reservedOpenCount = openPositions.length;
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
     const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? 48 : 55;
-      if (!pos && (!tradeScore.shouldTrade || Number(tradeScore.score) < _minRequiredScore)) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
+      if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
