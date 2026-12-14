@@ -940,7 +940,16 @@ let reservedOpenCount = openPositions.length;
       }
     }
     if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); continue; }
-    if (!signal.isExit) { reservedOpenCount += 1; reservedCapital += qty * ind.ltp; }
+    if (signal.isExit) {
+      if ((exitLockUntilRef.current[token] || 0) > Date.now()) {
+        inFlightTokensRef.current.delete(token);
+        continue;
+      }
+      exitLockUntilRef.current[token] = Date.now() + 12000;
+    } else {
+      reservedOpenCount += 1;
+      reservedCapital += qty * ind.ltp;
+    }
 
     appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
     const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, price: ind.ltp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", isAuto: true });
@@ -948,6 +957,8 @@ let reservedOpenCount = openPositions.length;
       dailyTradeCountRef.current += 1;
     } else {
       appendAlgoLog("Order REJECTED: " + inst.symbol + " qty=" + qty, "ERROR");
+      inFlightTokensRef.current.delete(token);
+      continue;
     }
 
     if (!signal.isExit) {
@@ -1005,14 +1016,23 @@ let reservedOpenCount = openPositions.length;
 
   
   const seededTokensRef = useRef(new Set());
+  const seedAttemptsRef = useRef({});
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
-    const unseeded = [...new Set(tokensToSeed.map(String))].filter((t) => t !== "99926000" && !seededTokensRef.current.has(t)).slice(0, 15);
+    const unseeded = [...new Set(tokensToSeed.map(String))]
+      .filter((t) => t !== "99926000" && t !== "99926009" && !seededTokensRef.current.has(t) && (seedAttemptsRef.current[t] || 0) < 2)
+      .slice(-15);
     if (!unseeded.length) return;
+    const exchangeByToken = {};
+    unseeded.forEach((t) => {
+      seedAttemptsRef.current[t] = (seedAttemptsRef.current[t] || 0) + 1;
+      const info = instrumentByToken.get(t);
+      if (info?.exchange) exchangeByToken[t] = info.exchange;
+    });
     try {
       const res = await fetch(API_BASE + "/api/market/candles/seed", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(angelAuthToken ? { "x-angel-token": angelAuthToken } : {}) },
-        body: JSON.stringify({ tokens: unseeded }),
+        body: JSON.stringify({ tokens: unseeded, exchangeByToken }),
       });
       const data = await res.json();
       if (data.success && data.historyMap) {
@@ -1029,7 +1049,7 @@ let reservedOpenCount = openPositions.length;
     } catch (err) {
       console.error("Candle seed error:", err.message);
     }
-  }, [angelAuthToken, appendAlgoLog]);
+  }, [angelAuthToken, appendAlgoLog, instrumentByToken]);
 
   useEffect(() => {
     if (algoEnabled && algoConfig.selectedTokens.length > 0) {
