@@ -842,13 +842,6 @@ let reservedOpenCount = openPositions.length;
     cooldownUntilRef.current[token] = Date.now() + 8000;
 
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
-    const _istNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-        const _istMins = _istNow.getHours() * 60 + _istNow.getMinutes();
-        const isPastIntradayEntryCutoff = productType === "INTRADAY" && !signal.isExit && _istMins >= 905;
-        if (isPastIntradayEntryCutoff) {
-          logSkip(token, inst.symbol, "blocked new Intraday entry after 3:05 PM IST");
-          continue;
-        }
         if (signal.action && signal.action !== "EXIT") {
       try {
         const histLen = (priceHistoryRef.current[tok] || []).length;
@@ -1068,7 +1061,11 @@ let reservedOpenCount = openPositions.length;
   
   const loadSectorPresets = useCallback(async (nextSector) => {
     try {
-      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + encodeURIComponent(strategyType) + "&sector=" + encodeURIComponent(nextSector) + "&limit=10");
+        const _istScan = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+        const _scanMins = _istScan.getHours() * 60 + _istScan.getMinutes();
+        const _isPostNseMcxWindow = _scanMins >= 930 && _scanMins <= 1405; // 3:30 PM - 11:25 PM IST
+
+      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + encodeURIComponent(strategyType) + "&sector=" + encodeURIComponent((_isPostNseMcxWindow ? "MCX_COMMODITIES" : nextSector)) + "&limit=10");
       const data = await res.json();
       if (!data.success || !Array.isArray(data.candidates)) return;
       setInstruments((prev) => {
