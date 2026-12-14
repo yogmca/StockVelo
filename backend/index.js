@@ -993,24 +993,35 @@ app.post("/api/auth/angel/logout", (req, res) => {
 
 
 // Seed 50-bar 5-minute historical intraday candles to warm up EMA(20/50), RSI(14) & ADX(14)
+let candleSeedCooldownUntil = 0;
 app.post("/api/market/candles/seed", async (req, res) => {
   try {
-    const tokens = Array.isArray(req.body?.tokens) ? req.body.tokens.slice(0, 15) : [];
+    if (Date.now() < candleSeedCooldownUntil) {
+      return res.json({ success: true, seededCount: 0, historyMap: {}, rateLimited: true });
+    }
+    const tokens = Array.isArray(req.body?.tokens) ? req.body.tokens.slice(0, 8) : [];
     const userToken = req.headers["x-angel-token"] || null;
     const historyMap = {};
+    let rateLimited = false;
 
     for (const rawTok of tokens) {
       const tok = String(rawTok).trim();
-      if (!tok || tok === "99926000") continue;
+      if (!tok || tok === "99926000" || tok === "99926009") continue;
       try {
         const exch = req.body?.exchangeByToken?.[tok] || "NSE";
         const candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, userToken, exch);
         if (candles.length > 0) {
           historyMap[tok] = candles.map((c) => c.close);
         }
-        // Respect SmartAPI historical rate limit (~3 req/sec)
-        await new Promise((r) => setTimeout(r, 340));
+        await new Promise((r) => setTimeout(r, 650));
       } catch (err) {
+        const status = err.response?.status;
+        if (status === 403 || status === 429 || String(err.message).includes("403") || String(err.message).includes("429")) {
+          candleSeedCooldownUntil = Date.now() + 60000;
+          rateLimited = true;
+          console.warn("⚠️ SmartAPI candle rate-limit (403/429) — pausing candle seed for 60s");
+          break;
+        }
         console.error("Candle seed warning for token", tok, err.message);
       }
     }

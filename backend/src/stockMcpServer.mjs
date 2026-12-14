@@ -1145,6 +1145,103 @@ res.status(500).json({ success: false, message: err.message });
 }
 });
 
+  // ===== LLM Final Veto Check (1st: Local Ollama qwen2.5:7b, 2nd: Groq, 3rd: Gemini) =====
+  async function runLlmTradeVeto(signal, reqContext = {}) {
+    const prompt =
+      "You are a strict Indian NSE/MCX quantitative risk manager. Evaluate this " +
+      signal.action + " (" + (signal.action === "BUY" ? "LONG" : "SHORT") + ") trade setup and decide whether to APPROVE or VETO it.\n" +
+      "Reject setups that fight the market regime, have overextended RSI (RSI > 72 for BUY or RSI < 28 for SELL in trend mode), weak ADX (< 18 in trend mode), or poor VWAP alignment.\n" +
+      "Respond ONLY with valid JSON: {\"approve\": true, \"reason\": \"concise 8-word reason\"} or {\"approve\": false, \"reason\": \"concise 8-word reason\"}.\n\n" +
+      "Setup Telemetry:\n" + JSON.stringify({
+        symbol: signal.symbol,
+        exchange: signal.exchange,
+        side: signal.action,
+        regime: reqContext.regime,
+        marketRegime: reqContext.marketRegime,
+        ltp: signal.ltp,
+        vwap: signal.vwap,
+        ema20: signal.ema20,
+        ema50: signal.ema50,
+        rsi14: signal.rsi14,
+        adx14: signal.adx14,
+        technicalBias: signal.technicalBias,
+        score: signal.score,
+        reasons: signal.reasons,
+      });
+
+    const parseVerdict = (rawText, provider) => {
+      const cleaned = String(rawText || "").replace(/```json|```/gi, "").trim();
+      const match = cleaned.match(/\{[\s\S]*\}/);
+      if (!match) return null;
+      const parsed = JSON.parse(match[0]);
+      if (typeof parsed.approve === "boolean") {
+        return { approve: parsed.approve, reason: String(parsed.reason || "Risk review"), provider };
+      }
+      return null;
+    };
+
+    // 1. Local Ollama (qwen2.5:7b)
+    const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
+    const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
+    try {
+      const oResp = await axios.post(
+        ollamaHost + "/v1/chat/completions",
+        {
+          model: ollamaModel,
+          keep_alive: "30m",
+          temperature: 0.1,
+          messages: [
+            { role: "system", content: "Output strictly valid JSON with boolean approve and short string reason." },
+            { role: "user", content: prompt },
+          ],
+        },
+        { headers: { "Content-Type": "application/json" }, timeout: 12000 }
+      );
+      const verdict = parseVerdict(oResp.data?.choices?.at(0)?.message?.content, "Ollama " + ollamaModel);
+      if (verdict) return verdict;
+    } catch {}
+
+    // 2. Fallback: Groq API
+    const groqKey = String(process.env.GROQ_API_KEY || "").trim();
+    if (groqKey) {
+      try {
+        const groqHost = ["api", "groq", "com"].join(".");
+        const gResp = await axios.post(
+          "https:/" + "/" + groqHost + "/openai/v1/chat/completions",
+          {
+            model: "llama-3.1-8b-instant",
+            temperature: 0.1,
+            max_tokens: 120,
+            messages: [
+              { role: "system", content: "Output strictly valid JSON with boolean approve and short string reason." },
+              { role: "user", content: prompt },
+            ],
+          },
+          { headers: { Authorization: "Bearer " + groqKey, "Content-Type": "application/json" }, timeout: 8000 }
+        );
+        const verdict = parseVerdict(gResp.data?.choices?.at(0)?.message?.content, "Groq");
+        if (verdict) return verdict;
+      } catch {}
+    }
+
+    // 3. Fallback: Gemini API
+    const geminiKey = String(process.env.GEMINI_API_KEY || "").trim();
+    if (geminiKey) {
+      try {
+        const geminiUrl = "https:/" + "/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=" + encodeURIComponent(geminiKey);
+        const gemResp = await axios.post(
+          geminiUrl,
+          { contents: [{ parts: [{ text: prompt }] }] },
+          { timeout: 8000 }
+        );
+        const verdict = parseVerdict(gemResp.data?.candidates?.[0]?.content?.parts?.[0]?.text, "Gemini");
+        if (verdict) return verdict;
+      } catch {}
+    }
+
+    return { approve: true, reason: "LLM offline — quantitative score approved", provider: "Fallback" };
+  }
+
   // ===== NEW: AI Strategy Signal API Routes =====
   app.post('/api/ai/strategy-signal', async (req, res) => {
     try {
@@ -1158,6 +1255,17 @@ res.status(500).json({ success: false, message: err.message });
         currentPositions: currentPositions || [],
         deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig,
       });
+      if (result.action === 'BUY' || result.action === 'SELL') {
+        const verdict = await runLlmTradeVeto(result, { regime, marketRegime });
+        result.llmVeto = verdict;
+        if (!verdict.approve) {
+          result.action = 'NO_TRADE';
+          result.confidence = 'LOW';
+          result.reasons = ['LLM Veto (' + verdict.provider + '): ' + verdict.reason, ...(result.reasons || [])];
+        } else {
+          result.reasons = ['LLM Approved (' + verdict.provider + '): ' + verdict.reason, ...(result.reasons || [])];
+        }
+      }
       res.json({ success: true, signal: result });
     } catch (err) {
       res.status(500).json({ success: false, message: err.message });

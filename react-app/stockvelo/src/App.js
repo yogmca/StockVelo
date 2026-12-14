@@ -750,7 +750,7 @@ let reservedOpenCount = openPositions.length;
       if (!pos) {
         const _hLen = (priceHistoryRef.current[token] || []).length;
         if (_hLen < 15) {
-          logSkip(token, inst.symbol, "warming up candles (" + _hLen + "/15 bars, RSI=" + ind.rsi14.toFixed(1) + ")");
+          // silent warm-up wait until 15 bars ready
           continue;
         }
       }
