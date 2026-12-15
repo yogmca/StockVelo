@@ -1474,7 +1474,7 @@ setOrders(new Array());
     const loadArchive = () => {
       fetch(API_BASE + "/api/closed-positions?mode=" + tradingMode)
         .then((r) => r.json())
-        .then((d) => { if (active && d && d.success && Array.isArray(d.items)) setClosedArchive(d.items); })
+        .then((d) => { if (active && d && d.success && Array.isArray(d.items)) { const dedup = new Map(); d.items.forEach((it) => { const dk = String(it.token) + "_" + String(it.productType) + "_" + String(it.closedDate) + "_" + Math.round(Number(it.realizedPnL || 0) * 100); const prev = dedup.get(dk); if (!prev || (Number(it.avgPrice) !== Number(it.exitPrice) && Number(prev.avgPrice) === Number(prev.exitPrice))) dedup.set(dk, it); }); setClosedArchive(Array.from(dedup.values())); } })
         .catch(() => { if (active) setTimeout(loadArchive, 2500); });
     };
     loadArchive();
@@ -1487,7 +1487,8 @@ setOrders(new Array());
     [...orders].reverse().forEach((o) => {
       if (o.status !== "EXECUTED") return;
       const prod = (o.productType || "DELIVERY").toUpperCase();
-      const key = o.token + "_" + prod;
+      const _oDate = new Date(o.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      const key = o.token + "_" + prod + "_" + _oDate;
       const cur = histMap[key] || { key, token: o.token, symbol: o.symbol, productType: prod, netQty: 0, avgPrice: 0, exitPrice: 0, realizedPnL: 0, lastTs: o.timestamp };
       const qty = Number(o.quantity);
       const price = Number(o.executionPrice);
@@ -1530,7 +1531,7 @@ setOrders(new Array());
           const dt = new Date(p.lastTs || Date.now());
           const dStr = dt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
           const tStr = dt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
-          const archiveKey = p.key + "_" + dStr + "_" + Math.round(p.realizedPnL * 100);
+          const archiveKey = String(p.token) + "_" + p.productType + "_" + dStr + "_" + Math.round(p.realizedPnL * 100);
           if (!seen.has(archiveKey)) {
             seen.add(archiveKey);
             additions.push({
