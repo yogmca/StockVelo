@@ -48,8 +48,12 @@ export default function StrategyTab({
     const timer = setTimeout(() => {
       fetchDbScanner(scanPage, scanLimit, scanSearch, controller.signal);
     }, scanSearch ? 200 : 0);
+    const pollId = setInterval(() => {
+      fetchDbScanner(scanPage, scanLimit, scanSearch);
+    }, 15000);
     return () => {
       clearTimeout(timer);
+      clearInterval(pollId);
       controller.abort();
     };
   }, [scanPage, scanLimit, scanSearch]);

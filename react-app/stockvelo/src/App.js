@@ -1141,7 +1141,7 @@ let reservedOpenCount = openPositions.length;
         const _scanMins = _istScan.getHours() * 60 + _istScan.getMinutes();
         const _isPostNseMcxWindow = _scanMins >= 930 && _scanMins <= 1405; // 3:30 PM - 11:25 PM IST
 
-      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + encodeURIComponent(strategyType) + "&sector=" + encodeURIComponent((_isPostNseMcxWindow ? "MCX_COMMODITIES" : nextSector)) + "&limit=10");
+      const res = await fetch(API_BASE + "/api/strategy/scan?strategy=" + encodeURIComponent(strategyType) + "&sector=" + encodeURIComponent((_isPostNseMcxWindow ? "MCX_COMMODITIES" : nextSector)) + "&limit=40");
       const data = await res.json();
       if (!data.success || !Array.isArray(data.candidates)) return;
       setInstruments((prev) => {
