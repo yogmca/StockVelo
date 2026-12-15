@@ -92,7 +92,15 @@ async function getAngelSession(forceRefresh = false) {
     throw new Error(`Login failed: ${JSON.stringify(res.data)}`);
   }
   writeDiskSession(res.data.data);
+  _lastLoginData = res.data.data;
+  _lastLoginAt = Date.now();
+  sharedRestSession = res.data.data;
   return res.data.data;
+    } finally {
+      _inFlightLogin = null;
+    }
+  })();
+  return _inFlightLogin;
 }
 
 // 3. Little-Endian Binary Packet Parser (LTP, Quote, Snap Quote)
