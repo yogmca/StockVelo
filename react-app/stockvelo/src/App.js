@@ -763,6 +763,7 @@ let reservedOpenCount = openPositions.length;
 
     if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); return; }
     const inst = instrumentByToken.get(token) || (pos ? { token, symbol: pos.symbol, fallbackPrice: pos.ltp || pos.avgPrice, tradable: true } : null);
+    if (!liveTicks[token] || Number(liveTicks[token].ltp || 0) <= 0) { return; }
     if (!inst || !inst.tradable) { logSkip(token, null, "not in instrument list or not tradable"); return; }
     const tick = liveTicks[token];
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
