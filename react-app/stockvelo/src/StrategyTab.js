@@ -300,7 +300,9 @@ export default function StrategyTab({
       numInput('Hard Stop-Loss (%)', 'hardStopLossPct', '0.1', '#c62828'),
       numInput('Max Capital / Stock (₹)', 'maxCapitalPerTrade', '1000'),
       numInput('Max Open Positions', 'maxOpenPositions', '1'),
-      numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000')
+      numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000'),
+      numInput('Min NSE Score (0-100)', 'minNseScore', '1'),
+      numInput('Min MCX Score (0-100)', 'minMcxScore', '1')
     ),
     (() => {
         const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));

@@ -755,22 +755,23 @@ let reservedOpenCount = openPositions.length;
     .filter((t) => instrumentByToken.has(t) && instrumentByToken.get(t)?.tradable !== false);
   const tradableTokens = Array.from(new Set([...openTokenIds, ...selectedValidIds]));
 
-  for (const token of tradableTokens) {
+  const evaluateTokenWorker = async (token) => {
+    try {
     const pos = openByToken.get(token);
 
-    if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); continue; }
+    if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); return; }
     const inst = instrumentByToken.get(token) || (pos ? { token, symbol: pos.symbol, fallbackPrice: pos.ltp || pos.avgPrice, tradable: true } : null);
-    if (!inst || !inst.tradable) { logSkip(token, null, "not in instrument list or not tradable"); continue; }
+    if (!inst || !inst.tradable) { logSkip(token, null, "not in instrument list or not tradable"); return; }
     const tick = liveTicks[token];
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
       if (!pos) {
         const _hLen = (priceHistoryRef.current[token] || []).length;
         if (_hLen < 15) {
           // silent warm-up wait until 15 bars ready
-          continue;
+          return;
         }
       }
-    if (!ind.ltp || ind.ltp <= 0) { logSkip(token, inst.symbol, "no live price data (add to watchlist)"); continue; }
+    if (!ind.ltp || ind.ltp <= 0) { logSkip(token, inst.symbol, "no live price data (add to watchlist)"); return; }
     const prevPeak = peakPriceByTokenRef.current[token] || pos?.avgPrice || ind.ltp;
     const peakPrice = pos ? Math.max(prevPeak, ind.ltp) : ind.ltp;
     if (pos) peakPriceByTokenRef.current[token] = peakPrice;
@@ -801,7 +802,7 @@ let reservedOpenCount = openPositions.length;
         } finally {
           inFlightTokensRef.current.delete(token);
         }
-        continue;
+        return;
       }
     }
 
@@ -842,8 +843,8 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? 42 : 55;
-      if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); continue; }
+    const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
+      if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
     const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
@@ -852,7 +853,7 @@ let reservedOpenCount = openPositions.length;
         : (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext)))
       : strategyType;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
-    if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); continue; }
+    if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
 
     // ===== Set in-flight & cooldown BEFORE async AI calls to block concurrent ticks ====
     inFlightTokensRef.current.add(token);
@@ -881,7 +882,7 @@ let reservedOpenCount = openPositions.length;
         })();
         if (isBearishLongBlocked) {
           logSkip(token, inst.symbol, "blocked weak LONG in BEARISH market (needs >=+0.75%, >VWAP, EMA20>50, ADX>=22)");
-          continue;
+          return;
         }
         const signalRes = await fetch(API_BASE + "/api/ai/strategy-signal", {
           method: "POST",
@@ -903,7 +904,7 @@ let reservedOpenCount = openPositions.length;
           if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW") {
             appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.signal.reasons || []).join(", "), "INFO");
             cooldownUntilRef.current[token] = Date.now() + 30000;
-            continue;
+            return;
           }
           const vetoNote = signalData.signal.llmVeto ? " | " + signalData.signal.llmVeto.provider + ": " + signalData.signal.llmVeto.reason : "";
             appendAlgoLog("AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence + vetoNote, "INFO");
@@ -915,11 +916,11 @@ let reservedOpenCount = openPositions.length;
     }
 
     if (!signal.isExit) {
-      if (ind.ltp < 20) { logSkip(token, inst.symbol, "LTP < ₹20"); continue; }
-      if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) { logSkip(token, inst.symbol, "already in position for non-trend regime"); continue; }
-      if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) { logSkip(token, inst.symbol, "max open positions (" + algoConfig.maxOpenPositions + ") reached"); continue; }
+      if (ind.ltp < 20) { logSkip(token, inst.symbol, "LTP < ₹20"); return; }
+      if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) { logSkip(token, inst.symbol, "already in position for non-trend regime"); return; }
+      if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) { logSkip(token, inst.symbol, "max open positions (" + algoConfig.maxOpenPositions + ") reached"); return; }
       const deployedCapital = reservedCapital;
-      if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) { logSkip(token, inst.symbol, "capital cap exceeded"); continue; }
+      if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) { logSkip(token, inst.symbol, "capital cap exceeded"); return; }
 
         // Sector diversification — group by true sector/symbol (never treat all of NSE as 1 sector)
         const instSector = inst.sector || inst.industry || inst.symbol || token;
@@ -927,7 +928,7 @@ let reservedOpenCount = openPositions.length;
         const sectorCapRatio = Math.max((tradeScore?.score >= 80 ? 0.6 : 0.4), (algoConfig.maxCapitalPerTrade || 0) / Math.max(1, algoConfig.maxTotalCapital || 1));
         if (sectorCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000) * sectorCapRatio) {
           logSkip(token, inst.symbol, "sector exposure limit reached");
-          continue;
+          return;
         }
       }
 
@@ -957,11 +958,11 @@ let reservedOpenCount = openPositions.length;
         console.error("AI position size error:", err.message);
       }
     }
-    if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); continue; }
+    if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); return; }
     if (signal.isExit) {
       if ((exitLockUntilRef.current[token] || 0) > Date.now()) {
         inFlightTokensRef.current.delete(token);
-        continue;
+        return;
       }
       exitLockUntilRef.current[token] = Date.now() + 12000;
     } else {
@@ -976,7 +977,7 @@ let reservedOpenCount = openPositions.length;
     } else {
       appendAlgoLog("Order REJECTED: " + inst.symbol + " qty=" + qty, "ERROR");
       inFlightTokensRef.current.delete(token);
-      continue;
+      return;
     }
 
     if (!signal.isExit) {
@@ -1027,9 +1028,22 @@ let reservedOpenCount = openPositions.length;
 
     } // end of else (daily trade limit & loss cooldown check)
 
-    inFlightTokensRef.current.delete(token);
-  }
-  })();
+    } finally {
+      inFlightTokensRef.current.delete(token);
+    }
+  };
+
+  // Run up to 8 stock evaluations concurrently in parallel
+  const CONCURRENCY = 8;
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(CONCURRENCY, tradableTokens.length) }, async () => {
+    while (cursor < tradableTokens.length) {
+      const idx = cursor++;
+      await evaluateTokenWorker(tradableTokens[idx]);
+    }
+  });
+  await Promise.all(workers);
+    })();
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
 
   
