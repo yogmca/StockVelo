@@ -1468,6 +1468,7 @@ setOrders(new Array());
     }
   }, [angelAuthToken]);
   useEffect(() => { refreshLiveHoldings(); }, [refreshLiveHoldings]);
+  const dedupArchiveList = (arr) => { const m = new Map(); (arr || []).forEach((it) => { const dk = String(it.token) + "_" + String(it.productType) + "_" + String(it.closedDate) + "_" + Math.round(Number(it.realizedPnL || 0) * 100); const prev = m.get(dk); if (!prev || (Number(it.avgPrice) !== Number(it.exitPrice) && Number(prev.avgPrice) === Number(prev.exitPrice))) m.set(dk, it); }); return Array.from(m.values()); };
   const [closedArchive, setClosedArchive] = useState([]);
   useEffect(() => {
     let active = true;
@@ -1548,7 +1549,7 @@ setOrders(new Array());
             });
           }
         });
-        return additions.length > 0 ? [...additions, ...prev] : prev;
+        return additions.length > 0 ? dedupArchiveList([...additions, ...prev]) : prev;
       });
     }
   }, [orders, tradingMode]);
@@ -1582,7 +1583,7 @@ setOrders(new Array());
           next = [rec, ...next];
         }
       });
-      return next;
+      return dedupArchiveList(next);
     });
     if (toSync.length > 0) {
       fetch(API_BASE + "/api/closed-positions/sync", {
