@@ -202,6 +202,7 @@ function App() {
   const lastLogByToken = useRef({}); // token -> last logged skip message (dedup)
   const dailyTradeCountRef = useRef(0);
   const consecutiveLossRef = useRef(0);
+  const lastConsecutiveLossAtRef = useRef(0);
   const lastTradeDateRef = useRef("");
 
   // Only log a skip message for a token if the reason changed (prevents log spam)
@@ -801,7 +802,7 @@ let reservedOpenCount = openPositions.length;
         inFlightTokensRef.current.delete(_slTok);
           if (execOk) {
             const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
-            if (realized < 0) consecutiveLossRef.current += 1;
+            if (realized < 0) consecutiveLossRef.current += 1; lastConsecutiveLossAtRef.current = Date.now();
             else consecutiveLossRef.current = 0;
             setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { strategyMode: strategyType, symbol: inst.symbol, regime: activeRegimeByTokenRef.current[token] || strategyType, realizedPnL: realized, reason: "Emergency Hard Stop-Loss" }));
             delete peakPriceByTokenRef.current[token];
@@ -834,7 +835,8 @@ let reservedOpenCount = openPositions.length;
     }
 
     // ===== Daily trade limit & consecutive loss cooldown =====
-    const maxConsecutiveLosses = Number(algoConfig.maxConsecutiveLosses || 3);
+    if (consecutiveLossRef.current > 0 && lastConsecutiveLossAtRef.current > 0 && (Date.now() - lastConsecutiveLossAtRef.current) >= 5 * 60 * 1000) { consecutiveLossRef.current = 0; delete lastLogByToken.current["LOSS_PAUSE"]; }
+      const maxConsecutiveLosses = Number(algoConfig.maxConsecutiveLosses || 3);
     if (consecutiveLossRef.current >= maxConsecutiveLosses) {
       const lossMsg = 'Consecutive loss pause (' + consecutiveLossRef.current + ' losses) — pausing new entries';
       const last = lastLogByToken.current['LOSS_PAUSE'];
@@ -997,7 +999,7 @@ let reservedOpenCount = openPositions.length;
         const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
         setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason, marketContext }));
         if (realized < 0) {
-          consecutiveLossRef.current += 1;
+          consecutiveLossRef.current += 1; lastConsecutiveLossAtRef.current = Date.now();
           appendAlgoLog("Loss #" + consecutiveLossRef.current + " on " + inst.symbol + " (₹" + realized.toFixed(2) + ")", "WARN");
         } else {
           consecutiveLossRef.current = 0;
@@ -1310,7 +1312,7 @@ let reservedOpenCount = openPositions.length;
                 const realized = pos.netQty > 0 ? (curLtp - pos.avgPrice) * exitQty : (pos.avgPrice - curLtp) * exitQty;
                 const usedRegime = activeRegimeByTokenRef.current[tok] || strategyType;
                 setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: pos.symbol, regime: usedRegime, strategyMode: strategyType, realizedPnL: realized, reason: "Watchdog Hard Stop-Loss" }));
-                consecutiveLossRef.current += 1;
+                consecutiveLossRef.current += 1; lastConsecutiveLossAtRef.current = Date.now();
                 delete peakPriceByTokenRef.current[tok];
                 appendAlgoLog("AI Brain Learned Loss: " + pos.symbol + " (" + usedRegime + ") ₹" + realized.toFixed(2) + " — streak #" + consecutiveLossRef.current, "WARN");
               }
