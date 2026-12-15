@@ -51,7 +51,17 @@ function generateTOTP(base32Secret) {
 }
 
 // 2. SmartAPI Login to Fetch jwtToken & feedToken
-async function getAngelSession() {
+let _inFlightLogin = null;
+let _lastLoginData = null;
+let _lastLoginAt = 0;
+
+async function getAngelSession(forceRefresh = false) {
+  if (!forceRefresh && _lastLoginData && (Date.now() - _lastLoginAt) < 35000) {
+    return _lastLoginData;
+  }
+  if (_inFlightLogin) return _inFlightLogin;
+  _inFlightLogin = (async () => {
+    try {
   const loginUrl =
     'https://' +
     'apiconnect.angelone.in' +
