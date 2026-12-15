@@ -802,7 +802,7 @@ let reservedOpenCount = openPositions.length;
         inFlightTokensRef.current.delete(_slTok);
           if (execOk) {
             const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
-            if (realized < 0) consecutiveLossRef.current += 1; lastConsecutiveLossAtRef.current = Date.now();
+            if (realized < 0) { consecutiveLossRef.current += 1; lastConsecutiveLossAtRef.current = Date.now(); }
             else consecutiveLossRef.current = 0;
             setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { strategyMode: strategyType, symbol: inst.symbol, regime: activeRegimeByTokenRef.current[token] || strategyType, realizedPnL: realized, reason: "Emergency Hard Stop-Loss" }));
             delete peakPriceByTokenRef.current[token];
