@@ -656,16 +656,38 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
       subscribeTokens(watchlistTokens, 1);
       if (savedDynamicNse.size > 0) subscribeTokens([...savedDynamicNse], 1);
       if (savedDynamicMcx.size > 0) subscribeTokens([...savedDynamicMcx], 5);
-      // Auto-subscribe all cached MCX commodities immediately during evening session (3:30 PM - 11:30 PM IST)
-      try {
-        const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
-        const mins = ist.getHours() * 60 + ist.getMinutes();
-        if (mins >= 930 && mins <= 1410 && Array.isArray(cachedMcxInstruments) && cachedMcxInstruments.length > 0) {
-          const autoBootMcxTokens = cachedMcxInstruments.map((m) => String(m.token)).filter(Boolean);
-          autoBootMcxTokens.forEach((t) => savedDynamicMcx.add(t));
-          subscribeTokens(autoBootMcxTokens, 5);
-        }
-      } catch {}
+      // Auto-subscribe active MCX commodity futures immediately on exchangeType 5 (MCX_FO)
+        (async () => {
+          try {
+            const scripUrl = "https://angelone.in";
+            const { data: allScrips } = await axios.get(scripUrl, { timeout: 20000 });
+            const CORE_MCX = new Set(["GOLD", "GOLDM", "GOLDTEN", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "LEAD", "ALUMINIUM", "CRUDEOIL", "NATURALGAS"]);
+            const nowMs = Date.now() - 86400000;
+            const byName = new Map();
+            (Array.isArray(allScrips) ? allScrips : []).forEach((s) => {
+              if (String(s.exch_seg || "").toUpperCase() !== "MCX") return;
+              if (String(s.instrumenttype || "").toUpperCase() !== "FUTCOM") return;
+              const nm = String(s.name || "").toUpperCase();
+              if (!CORE_MCX.has(nm)) return;
+              const expMs = Date.parse(s.expiry || "");
+              if (!Number.isFinite(expMs) || expMs < nowMs) return;
+              if (!byName.has(nm)) byName.set(nm, []);
+              byName.get(nm).push({ token: String(s.token), symbol: s.symbol, expMs });
+            });
+            const mcxTokens = [];
+            for (const list of byName.values()) {
+              list.sort((a, b) => a.expMs - b.expMs);
+              list.slice(0, 2).forEach((item) => mcxTokens.push(item.token));
+            }
+            if (mcxTokens.length > 0) {
+              mcxTokens.forEach((t) => savedDynamicMcx.add(t));
+              subscribeTokens(mcxTokens, 1, 2, 5);
+              console.log("📡 Auto-subscribed " + mcxTokens.length + " live MCX futures tokens (exchangeType=5):", mcxTokens.slice(0, 10).join(", "));
+            }
+          } catch (mcxErr) {
+            console.error("MCX auto-subscribe warning:", mcxErr.message);
+          }
+        })();
     });
 
     ws.on('message', (data, isBinary) => {
