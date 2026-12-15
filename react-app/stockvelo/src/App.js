@@ -796,7 +796,7 @@ let reservedOpenCount = openPositions.length;
         const exitQty = Math.abs(pos.netQty);
         appendAlgoLog("EMERGENCY STOP-LOSS: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (loss -" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
         try {
-          const execOk = await executeOrder({ token, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true });
+          const execOk = await executeOrder({ token, side: exitSide, quantity: exitQty, price: checkLtp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", product: pos.productType || productType, isExit: true, isAuto: true });
         inFlightTokensRef.current.delete(_slTok);
           if (execOk) {
             const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
