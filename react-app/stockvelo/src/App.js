@@ -201,6 +201,7 @@ function App() {
   const aiRegimeRef = useRef({ lastCall: 0, regime: null, confidence: 0 });
   const lastLogByToken = useRef({}); // token -> last logged skip message (dedup)
   const dailyTradeCountRef = useRef(0);
+  const isRunningCycleRef = useRef(false);
   const consecutiveLossRef = useRef(0);
   const lastConsecutiveLossAtRef = useRef(0);
   const lastTradeDateRef = useRef("");
