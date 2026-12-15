@@ -1055,9 +1055,7 @@ let reservedOpenCount = openPositions.length;
     }
   });
   await Promise.all(workers);
-    } finally {
-      isRunningCycleRef.current = false;
-    }
+  isRunningCycleRef.current = false;
     })();
 }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
 
