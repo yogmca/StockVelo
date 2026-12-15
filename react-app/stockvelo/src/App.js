@@ -1163,6 +1163,18 @@ let reservedOpenCount = openPositions.length;
             tradable: true,
             fallbackPrice: c.quote?.ltp || 0,
           }));
+        const seedTicks = {};
+        (data.candidates || []).forEach((c) => {
+          if (c.token && Number(c.quote?.ltp || 0) > 0) {
+            seedTicks[String(c.token)] = { ltp: Number(c.quote.ltp), pctChange: Number(c.quote.pctChange || 0), volume: Number(c.quote.volume || 0), open: Number(c.quote.open || c.quote.ltp), high: Number(c.quote.high || c.quote.ltp), low: Number(c.quote.low || c.quote.ltp), close: Number(c.quote.close || c.quote.ltp) };
+            if (!priceHistoryRef.current[String(c.token)]) priceHistoryRef.current[String(c.token)] = [];
+            priceHistoryRef.current[String(c.token)].push(Number(c.quote.ltp));
+            if (priceHistoryRef.current[String(c.token)].length > 120) priceHistoryRef.current[String(c.token)].shift();
+          }
+        });
+        if (Object.keys(seedTicks).length > 0) {
+          setLiveTicks((prev) => ({ ...prev, ...seedTicks }));
+        }
         setAlgoConfig((prev) => {
           const allTokens = new Set([...prev.selectedTokens, ...added.map((c) => c.token)]);
           return { ...prev, selectedTokens: Array.from(allTokens) };
