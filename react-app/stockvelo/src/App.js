@@ -1492,10 +1492,11 @@ setOrders(new Array());
       const prod = (o.productType || "DELIVERY").toUpperCase();
       const _oDate = new Date(o.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       const key = o.token + "_" + prod + "_" + _oDate;
-      const cur = histMap[key] || { key, token: o.token, symbol: o.symbol, productType: prod, netQty: 0, avgPrice: 0, entryAvgPrice: 0, exitPrice: 0, realizedPnL: 0, lastTs: o.timestamp };
+      const cur = histMap[key] || { key, token: o.token, symbol: o.symbol, productType: prod, netQty: 0, avgPrice: 0, entryAvgPrice: 0, exitPrice: 0, realizedPnL: 0, lastTs: o.timestamp, lastTimeStr: o.time || "" };
       const qty = Number(o.quantity);
       const price = Number(o.executionPrice);
       cur.lastTs = o.timestamp || cur.lastTs;
+      if (o.time) cur.lastTimeStr = o.time;
       if (o.side === "BUY") {
         if (cur.netQty >= 0) {
           const totalCost = cur.netQty * cur.avgPrice + qty * price;
@@ -1535,7 +1536,7 @@ setOrders(new Array());
         closedFromOrders.forEach((p) => {
           const dt = new Date(p.lastTs || Date.now());
           const dStr = dt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-          const tStr = dt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+          const tStr = p.lastTimeStr || dt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
           const archiveKey = String(p.token) + "_" + p.productType + "_" + dStr + "_" + Math.round(p.realizedPnL * 100);
           if (!seen.has(archiveKey)) {
             seen.add(archiveKey);
