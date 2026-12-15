@@ -724,6 +724,7 @@ let reservedOpenCount = openPositions.length;
   let aiRecommendedRegime = strategyType;
   if (strategyType === "AI_AUTO_ADAPTIVE" && Date.now() - aiRegimeRef.current.lastCall > 60000) {
     try {
+      aiRegimeRef.current.lastCall = Date.now(); // sync lock
       const regimeRes = await fetch(API_BASE + "/api/ai/regime-recommendation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
