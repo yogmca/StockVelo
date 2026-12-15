@@ -18,16 +18,22 @@ export default function StrategyTab({
   const [scanLimit, setScanLimit] = useState(20);
   const [scanSearch, setScanSearch] = useState('');
   const [dbScanData, setDbScanData] = useState({ rows: [], total: 0, totalPages: 1, tradingDate: '' });
+  const [scanLoading, setScanLoading] = useState(false);
 
-  const fetchDbScanner = async (p = scanPage, lim = scanLimit, q = scanSearch) => {
+  const fetchDbScanner = async (p = scanPage, lim = scanLimit, q = scanSearch, signal) => {
+    setScanLoading(true);
     try {
       const params = new URLSearchParams({ page: String(p), limit: String(lim), search: q });
-      const res = await fetch(API_BASE + '/api/scanner?' + params.toString());
+      const res = await fetch(API_BASE + '/api/scanner?' + params.toString(), signal ? { signal } : undefined);
       const data = await res.json();
       if (data.success) {
         setDbScanData({ rows: data.rows || [], total: data.total || 0, totalPages: data.totalPages || 1, tradingDate: data.tradingDate || '' });
       }
-    } catch (e) {}
+    } catch (e) {
+      if (e?.name !== 'AbortError') {}
+    } finally {
+      setScanLoading(false);
+    }
   };
 
   const handleClearEodScanner = async () => {
@@ -38,30 +44,48 @@ export default function StrategyTab({
   };
 
   useEffect(() => {
-    fetchDbScanner(scanPage, scanLimit, scanSearch);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchDbScanner(scanPage, scanLimit, scanSearch, controller.signal);
+    }, scanSearch ? 200 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [scanPage, scanLimit, scanSearch]);
 
   useEffect(() => {
+    let cancelled = false;
     const syncToDb = async () => {
       const valid = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
       const tokens = valid.length > 0 ? valid : instruments.filter((i) => i.tradable).map((i) => String(i.token));
-      const items = tokens.map((token) => {
-        const inst = instrumentByToken.get(token);
-        if (!inst) return null;
-        const ind = computeIndicators(priceHistoryRef.current[token] || [], liveTicks[token], inst.fallbackPrice);
-        return {
-          token,
-          symbol: inst.symbol,
-          ltp: ind.ltp,
-          vwap: ind.vwap,
-          ema20: ind.ema20,
-          ema50: ind.ema50,
-          rsi14: ind.rsi14,
-          adx14: ind.adx14,
-          bbLower: ind.bb.lower,
-          bbUpper: ind.bb.upper,
-        };
-      }).filter(Boolean);
+      const items = [];
+      const CHUNK_SIZE = 25;
+      for (let i = 0; i < tokens.length; i += CHUNK_SIZE) {
+        if (cancelled) return;
+        const batch = tokens.slice(i, i + CHUNK_SIZE);
+        for (const token of batch) {
+          const inst = instrumentByToken.get(token);
+          if (!inst) continue;
+          const ind = computeIndicators(priceHistoryRef.current[token] || [], liveTicks[token], inst.fallbackPrice);
+          items.push({
+            token,
+            symbol: inst.symbol,
+            ltp: ind.ltp,
+            vwap: ind.vwap,
+            ema20: ind.ema20,
+            ema50: ind.ema50,
+            rsi14: ind.rsi14,
+            adx14: ind.adx14,
+            bbLower: ind.bb.lower,
+            bbUpper: ind.bb.upper,
+          });
+        }
+        if (i + CHUNK_SIZE < tokens.length) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      if (cancelled) return;
 
       if (items.length > 0) {
         await fetch(API_BASE + '/api/scanner/sync', {
@@ -314,7 +338,7 @@ export default function StrategyTab({
 
         return h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd', marginBottom: 12, overflowX: 'auto' } },
           h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
-            h('strong', { style: { fontSize: 13 } }, 'Monitored Stocks & Live Indicator Telemetry (' + totalItems + ' stored in DB' + (dbScanData.tradingDate ? ' • ' + dbScanData.tradingDate : '') + '):'),
+            h('strong', { style: { fontSize: 13 } }, 'Monitored Stocks & Live Indicator Telemetry (' + totalItems + ' stored in DB' + (dbScanData.tradingDate ? ' • ' + dbScanData.tradingDate : '') + (scanLoading ? ' • Loading...' : '') + '):'),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
               h('input', {
                 type: 'text',

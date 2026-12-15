@@ -784,12 +784,20 @@ let reservedOpenCount = openPositions.length;
         ? ((pos.avgPrice - checkLtp) / pos.avgPrice) * 100
         : ((checkLtp - pos.avgPrice) / pos.avgPrice) * 100;
       if (lossPct >= hardSlPct && !inFlightTokensRef.current.has(token)) {
+        const _slTok = String(pos.token);
+        if (inFlightTokensRef.current.has(_slTok) || (exitLockUntilRef.current[_slTok] || 0) > Date.now()) {
+          return;
+        }
+        inFlightTokensRef.current.add(_slTok);
+        exitLockUntilRef.current[_slTok] = Date.now() + 15000;
+        stoppedOutTodayRef.current.add(_slTok);
         inFlightTokensRef.current.add(token);
         const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
         const exitQty = Math.abs(pos.netQty);
         appendAlgoLog("EMERGENCY STOP-LOSS: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (loss -" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
         try {
           const execOk = await executeOrder({ token, side: exitSide, quantity: exitQty, product: pos.productType || productType, isAuto: true });
+        inFlightTokensRef.current.delete(_slTok);
           if (execOk) {
             const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * exitQty : (pos.avgPrice - ind.ltp) * exitQty;
             if (realized < 0) consecutiveLossRef.current += 1;
