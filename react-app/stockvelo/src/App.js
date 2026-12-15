@@ -838,7 +838,7 @@ let reservedOpenCount = openPositions.length;
 
     // ===== Daily trade limit & consecutive loss cooldown =====
     if (consecutiveLossRef.current > 0 && lastConsecutiveLossAtRef.current > 0 && (Date.now() - lastConsecutiveLossAtRef.current) >= 5 * 60 * 1000) { consecutiveLossRef.current = 0; delete lastLogByToken.current["LOSS_PAUSE"]; }
-      const maxConsecutiveLosses = Number(algoConfig.maxConsecutiveLosses || 3);
+      const maxConsecutiveLosses = Number(algoConfig.maxConsecutiveLosses);
     if (consecutiveLossRef.current >= maxConsecutiveLosses) {
       const lossMsg = 'Consecutive loss pause (' + consecutiveLossRef.current + ' losses) — pausing new entries';
       const last = lastLogByToken.current['LOSS_PAUSE'];

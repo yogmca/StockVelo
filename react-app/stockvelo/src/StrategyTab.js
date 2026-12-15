@@ -330,7 +330,9 @@ export default function StrategyTab({
       numInput('Max Open Positions', 'maxOpenPositions', '1'),
       numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000'),
       numInput('Min NSE Score (0-100)', 'minNseScore', '1'),
-      numInput('Min MCX Score (0-100)', 'minMcxScore', '1')
+      numInput('Min MCX Score (0-100)', 'minMcxScore', '1'),
+      numInput('Max Daily Trades', 'maxDailyTrades', '5'),
+      numInput('Max Consecutive Losses', 'maxConsecutiveLosses', '1')
     ),
     (() => {
         const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
