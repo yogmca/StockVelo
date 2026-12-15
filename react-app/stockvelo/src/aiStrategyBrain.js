@@ -242,9 +242,11 @@ export function scoreMarketCondition(brain, marketContext = {}, ind = {}) {
     else if (regimeWinRate > 0.6) { score += 10; reasons.push('Regime win rate > 60%'); }
   }
 
-  // Loss streak guard
-  if (brain.lossStreak >= 3) { score -= 25; reasons.push('Loss streak - pause trading'); }
-  if (brain.lossStreak >= 5) { score -= 25; reasons.push('Extended loss streak - hard pause'); }
+  // Loss streak guard (auto-heals after 5 minutes cooldown so bot never deadlocks)
+  const streakExpired = brain.lastLossAt && (Date.now() - brain.lastLossAt) >= 5 * 60 * 1000;
+  const effectiveLossStreak = streakExpired ? 0 : (brain.lossStreak || 0);
+  if (effectiveLossStreak >= 3) { score -= 25; reasons.push('Loss streak - pause trading'); }
+  if (effectiveLossStreak >= 5) { score -= 25; reasons.push('Extended loss streak - hard pause (auto-resumes in 5m)'); }
 
   score = Math.min(100, Math.max(0, score));
   const tradeable = score >= 40;
