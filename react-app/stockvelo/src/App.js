@@ -1492,7 +1492,7 @@ setOrders(new Array());
       const prod = (o.productType || "DELIVERY").toUpperCase();
       const _oDate = new Date(o.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       const key = o.token + "_" + prod + "_" + _oDate;
-      const cur = histMap[key] || { key, token: o.token, symbol: o.symbol, productType: prod, netQty: 0, avgPrice: 0, exitPrice: 0, realizedPnL: 0, lastTs: o.timestamp };
+      const cur = histMap[key] || { key, token: o.token, symbol: o.symbol, productType: prod, netQty: 0, avgPrice: 0, entryAvgPrice: 0, exitPrice: 0, realizedPnL: 0, lastTs: o.timestamp };
       const qty = Number(o.quantity);
       const price = Number(o.executionPrice);
       cur.lastTs = o.timestamp || cur.lastTs;
@@ -1503,6 +1503,7 @@ setOrders(new Array());
           cur.avgPrice = cur.netQty > 0 ? totalCost / cur.netQty : 0;
         } else {
           const closeQty = Math.min(qty, Math.abs(cur.netQty));
+          cur.entryAvgPrice = cur.avgPrice;
           cur.realizedPnL += (cur.avgPrice - price) * closeQty;
           cur.exitPrice = price;
           cur.netQty += qty;
@@ -1516,6 +1517,7 @@ setOrders(new Array());
           cur.avgPrice = Math.abs(cur.netQty) > 0 ? totalProceeds / Math.abs(cur.netQty) : 0;
         } else {
           const closeQty = Math.min(qty, cur.netQty);
+          cur.entryAvgPrice = cur.avgPrice;
           cur.realizedPnL += (price - cur.avgPrice) * closeQty;
           cur.exitPrice = price;
           cur.netQty -= qty;
