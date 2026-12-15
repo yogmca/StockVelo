@@ -238,7 +238,7 @@ export function scoreMarketCondition(brain, marketContext = {}, ind = {}) {
 
   // Regime win rate filter
   if (mStat.trades >= 5) {
-    if (regimeWinRate < 0.4) { score -= 20; reasons.push('Regime win rate < 40%'); }
+    if (regimeWinRate < 0.4) { score -= 5; reasons.push('Regime win rate < 40% (caution)'); }
     else if (regimeWinRate > 0.6) { score += 10; reasons.push('Regime win rate > 60%'); }
   }
 
