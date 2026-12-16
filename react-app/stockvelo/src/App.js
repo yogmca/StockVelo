@@ -194,7 +194,7 @@ function App() {
   const cooldownUntilRef = useRef({});
   const inFlightTokensRef = useRef(new Set());
   const exitLockUntilRef = useRef({});
-  const entryLockUntilRef = useRef({});
+  const entryLockUntilRef = useRef({}); const eodSquareOffLockRef = useRef(0);
   const stoppedOutTodayRef = useRef(new Set());
   const pendingAutoOrdersRef = useRef(new Map());
   const openPositionsRef = useRef([]);
