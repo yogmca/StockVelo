@@ -1595,7 +1595,7 @@ setOrders(new Array());
       const seen = new Set(prev.map((x) => x.archiveKey));
       let next = prev;
       closedNow.forEach((p) => {
-        const key = tradingMode + "_" + p.productType + "_" + p.token + "_" + istDate + "_" + Number(p.realizedPnL || 0).toFixed(2);
+        const _minSlot = String(istTime || "").slice(0, 5); const key = tradingMode + "_" + p.productType + "_" + p.token + "_" + istDate + "_" + _minSlot;
         if (!seen.has(key)) {
           seen.add(key);
           const rec = {
