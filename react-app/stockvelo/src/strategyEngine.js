@@ -182,9 +182,10 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     const minPct = Number(config.trendMinPctChange ?? 0.5);
     const targetPct = Number(config.trendTargetPct ?? 1.0);
     const trailPct = Number(config.trendTrailPct ?? 0.8);
-    const maxPyramid = Number(config.trendMaxPyramid ?? 3);
+    const maxPyramid = Math.max(1, Number(config.trendMaxPyramid ?? 1));
     const trendEma = ind.ema20 || ltp;
-    const maxPyramidQty = Math.floor((config.maxCapitalPerTrade || 15000) * maxPyramid / ltp);
+    const unitCap = Number(config.maxCapitalPerTrade || 40000);
+      const maxPyramidQty = maxPyramid <= 1 ? 0 : Math.floor((unitCap * maxPyramid) / ltp);
 
     // ----- EXIT LONG (SELL) -----
     if (netQty > 0) {
