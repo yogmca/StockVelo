@@ -1143,6 +1143,10 @@ let reservedOpenCount = openPositions.length;
   
   const loadSectorPresets = useCallback(async (nextSector) => {
     try {
+      const _istClosed = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const _closedMins = _istClosed.getHours() * 60 + _istClosed.getMinutes();
+      const _isWeekend = _istClosed.getDay() === 0 || _istClosed.getDay() === 6;
+      if (_isWeekend || _closedMins < 535 || _closedMins > 1410) return;
         const _istScan = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
         const _scanMins = _istScan.getHours() * 60 + _istScan.getMinutes();
         const _isPostNseMcxWindow = _scanMins >= 930 && _scanMins <= 1405; // 3:30 PM - 11:25 PM IST
