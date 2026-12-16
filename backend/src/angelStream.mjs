@@ -659,7 +659,7 @@ export async function startMarketFeedServer(onTickCallback, broadcastCallback) {
       // Auto-subscribe active MCX commodity futures immediately on exchangeType 5 (MCX_FO)
         (async () => {
           try {
-            const scripUrl = ["https://margincalculator","angelbroking.com"].join(".");
+            const scripUrl = ["https://margincalculator","angelbroking.com"].join(".")+"/OpenAPI_File/files/OpenAPIScripMaster.json";
             const { data: allScrips } = await axios.get(scripUrl, { timeout: 20000 });
             const CORE_MCX = new Set(["GOLD", "GOLDM", "GOLDTEN", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "LEAD", "ALUMINIUM", "CRUDEOIL", "NATURALGAS"]);
             const nowMs = Date.now() - 86400000;
