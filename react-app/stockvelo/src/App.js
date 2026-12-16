@@ -1556,7 +1556,7 @@ setOrders(new Array());
     });
     const closedFromOrders = Object.values(histMap).filter((p) => p.netQty === 0 && Math.abs(p.realizedPnL || 0) > 0);
     if (closedFromOrders.length > 0) {
-      setClosedArchive((prev) => { const seenCloseKey=new Set(prev.map(x=>x.symbol+"_"+String(x.closedTime||"").slice(0,5))); if(seenCloseKey.has(entry.symbol+"_"+String(entry.closedTime||"").slice(0,5))) return prev;
+      setClosedArchive((prev) => {
         const seen = new Set(prev.map((x) => x.archiveKey));
         const additions = [];
         closedFromOrders.forEach((p) => {
