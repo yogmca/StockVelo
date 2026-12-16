@@ -259,77 +259,110 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
   return null;
 }
 
-// ===== Professional Stock Scoring System =====
-// Scores a candidate trade from 0-100 based on trend strength, volume, RSI, ADX, and VWAP alignment
-// Returns { score, confidence, reasons } — only take trades with score >= minScore (default 60)
-export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = 'SIDEWAYS', canShort = false }) {
+// ===== Professional Institutional Stock Scoring System (Long vs Short Probability) =====
+export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = "SIDEWAYS", canShort = false, niftyPct = 0, aiBrain = null }) {
   const { ltp, ema20, ema50, rsi14, adx14, atr14, bb, vwap } = ind;
-  const imbalance = tick?.buySellImbalance ?? 0;
-  const volRatio = tick?.volRatio ?? 1.0;
-  const pctChange = tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0);
+  const imbalance = Number(tick?.buySellImbalance ?? 0);
+  const volume = Number(tick?.volume ?? 0);
+  const volRatio = Number(tick?.volRatio ?? (volume > 50000 ? 1.5 : volume > 10000 ? 1.1 : 0.85));
+  const pctChange = Number(tick?.pctChange ?? (vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0));
+  const dayHigh = Number(tick?.high ?? ltp);
+  const dayLow = Number(tick?.low ?? ltp);
+  const dayRange = dayHigh - dayLow;
+  const rangePos = dayRange > 0 ? (ltp - dayLow) / dayRange : 0.5; // 0 = at day low, 1 = at day high
+  const relStrength = pctChange - Number(niftyPct || 0);
   const netQty = pos?.netQty ?? 0;
 
-  let score = 0;
-  const reasons = [];
-
-  // --- Trend Alignment (0-25 points) ---
   const vwapSpreadPct = vwap > 0 ? ((ltp - vwap) / vwap) * 100 : 0;
   const emaAlignment = ema20 > 0 && ema50 > 0 ? (ema20 > ema50 ? 1 : ema20 < ema50 ? -1 : 0) : 0;
-
-  if (strategyType === 'MEAN_REVERSION') {
-    // Mean reversion: buy oversold (low RSI), short overbought (high RSI)
-    if (rsi14 <= 30) { score += 20; reasons.push('Oversold RSI'); }
-    else if (rsi14 <= 40) { score += 10; reasons.push('Near-oversold RSI'); }
-    if (rsi14 >= 70) { score += 20; reasons.push('Overbought RSI'); }
-    else if (rsi14 >= 60) { score += 10; reasons.push('Near-overbought RSI'); }
-    if (adx14 < 20) { score += 5; reasons.push('Sideways ADX'); }
-  } else {
-    // Trend following: buy above VWAP/EMA, short below
-    if (ltp > vwap && vwapSpreadPct > 0.3) { score += 15; reasons.push('Above VWAP'); }
-    if (ltp > ema20 && emaAlignment === 1) { score += 10; reasons.push('Bullish EMA stack'); }
-    if (ltp < vwap && vwapSpreadPct < -0.3) { score += 15; reasons.push('Below VWAP'); }
-    if (ltp < ema20 && emaAlignment === -1) { score += 10; reasons.push('Bearish EMA stack'); }
-  }
-
-  // --- Momentum Strength (0-25 points) ---
-  if (Math.abs(pctChange) >= 1.0) { score += 15; reasons.push('Strong ' + (pctChange > 0 ? 'up' : 'down') + ' move'); }
-  else if (Math.abs(pctChange) >= 0.5) { score += 8; reasons.push('Moderate move'); }
-  if (Math.abs(imbalance) >= 5) { score += 10; reasons.push('Imbalance ' + imbalance.toFixed(1) + '%'); }
-
-  // --- Trend Confirmation (0-25 points) ---
-  if (adx14 >= 25) { score += 15; reasons.push('Strong ADX ' + adx14.toFixed(0)); }
-  else if (adx14 >= 20) { score += 8; reasons.push('ADX ' + adx14.toFixed(0)); }
-  if (volRatio >= 1.5) { score += 10; reasons.push('Volume spike'); }
-
-  // --- Risk/Reward Quality (0-25 points) ---
   const atrPct = atr14 > 0 && ltp > 0 ? (atr14 / ltp) * 100 : 0;
-  if (atrPct >= 1.0 && atrPct <= 3.0) { score += 15; reasons.push('Healthy ATR ' + atrPct.toFixed(1) + '%'); }
-  else if (atrPct > 0 && atrPct < 1.0) { score += 5; reasons.push('Low volatility'); }
-  if (netQty === 0) { score += 10; reasons.push('Fresh entry'); }
 
-  // Cap at 100
-  score = Math.min(100, Math.max(0, score));
+  let longScore = 0;
+  let shortScore = 0;
+  const longReasons = [];
+  const shortReasons = [];
 
-  // Confidence: only take trades with score >= 35
-  const confidence = score >= 70 ? 'HIGH' : score >= 50 ? 'MEDIUM' : 'LOW';
-  const shouldTrade = score >= 35;
+  // 1. Trend & VWAP Alignment (0-25 pts) + Overextension Trap Guard
+  if (strategyType === "MEAN_REVERSION") {
+    if (rsi14 <= 30) { longScore += 22; longReasons.push("Oversold RSI " + rsi14.toFixed(0)); }
+    else if (rsi14 <= 38) { longScore += 12; longReasons.push("Near-oversold RSI"); }
+    if (rsi14 >= 70) { shortScore += 22; shortReasons.push("Overbought RSI " + rsi14.toFixed(0)); }
+    else if (rsi14 >= 62) { shortScore += 12; shortReasons.push("Near-overbought RSI"); }
+    if (adx14 < 20) { longScore += 6; shortScore += 6; }
+  } else {
+    if (ltp > vwap && vwapSpreadPct >= 0.2 && vwapSpreadPct <= 1.8) { longScore += 16; longReasons.push("Clean above VWAP +" + vwapSpreadPct.toFixed(1) + "%"); }
+    else if (vwapSpreadPct > 2.2) { longScore -= 10; shortScore += 10; shortReasons.push("Extended +" + vwapSpreadPct.toFixed(1) + "% vs VWAP"); }
+    if (ltp > ema20 && emaAlignment === 1) { longScore += 10; longReasons.push("Bullish EMA"); }
 
-  // Build a human-readable rejection reason when not tradeable
-  let reason = 'Weak setup';
-  if (shouldTrade) {
-    reason = 'Score ' + score + '/100 — ' + reasons.join(', ');
-  } else if (reasons.length > 0) {
-    reason = 'Score ' + score + '/100 — ' + reasons.join(', ');
+    if (ltp < vwap && vwapSpreadPct <= -0.2 && vwapSpreadPct >= -1.8) { shortScore += 16; shortReasons.push("Clean below VWAP " + vwapSpreadPct.toFixed(1) + "%"); }
+    else if (vwapSpreadPct < -2.2) { shortScore -= 10; longScore += 10; longReasons.push("Oversold vs VWAP " + vwapSpreadPct.toFixed(1) + "%"); }
+    if (ltp < ema20 && emaAlignment === -1) { shortScore += 10; shortReasons.push("Bearish EMA"); }
   }
+
+  // 2. Directional Order-Book Pressure (totalBuyQty vs totalSellQty imbalance)
+  if (imbalance >= 20) { longScore += 14; shortScore -= 8; longReasons.push("Buy book +" + imbalance.toFixed(0) + "%"); }
+  else if (imbalance >= 8) { longScore += 8; longReasons.push("Buy imbalance +" + imbalance.toFixed(0) + "%"); }
+  if (imbalance <= -20) { shortScore += 14; longScore -= 8; shortReasons.push("Sell book " + imbalance.toFixed(0) + "%"); }
+  else if (imbalance <= -8) { shortScore += 8; shortReasons.push("Sell imbalance " + imbalance.toFixed(0) + "%"); }
+
+  // 3. Intraday High/Low Range Position (Breakout vs Breakdown Confirmation)
+  if (dayRange > 0) {
+    if (rangePos >= 0.78) { longScore += 10; longReasons.push("Near day high (" + (rangePos * 100).toFixed(0) + "%)"); }
+    else if (rangePos <= 0.22 && strategyType !== "MEAN_REVERSION") { longScore -= 8; }
+    if (rangePos <= 0.22) { shortScore += 10; shortReasons.push("Near day low (" + (rangePos * 100).toFixed(0) + "%)"); }
+    else if (rangePos >= 0.78 && strategyType !== "MEAN_REVERSION") { shortScore -= 8; }
+  }
+
+  // 4. Relative Strength vs NIFTY Index
+  if (relStrength >= 0.5) { longScore += 10; longReasons.push("Outperforming NIFTY +" + relStrength.toFixed(1) + "%"); }
+  if (relStrength <= -0.5) { shortScore += 10; shortReasons.push("Underperforming NIFTY " + relStrength.toFixed(1) + "%"); }
+
+  // 5. Momentum, Volume Surge & ADX Confirmation
+  if (pctChange >= 0.6) { longScore += 10; longReasons.push("Up +" + pctChange.toFixed(1) + "%"); }
+  if (pctChange <= -0.6) { shortScore += 10; shortReasons.push("Down " + pctChange.toFixed(1) + "%"); }
+  if (adx14 >= 25) { longScore += 12; shortScore += 12; longReasons.push("Strong ADX " + adx14.toFixed(0)); shortReasons.push("Strong ADX " + adx14.toFixed(0)); }
+  else if (adx14 >= 20) { longScore += 6; shortScore += 6; }
+  if (volRatio >= 1.4) { longScore += 10; shortScore += 10; longReasons.push("High volume"); shortReasons.push("High volume"); }
+  else if (volRatio < 0.7) { longScore -= 6; shortScore -= 6; }
+
+  // 6. Volatility & Historical Symbol Win-Rate Memory
+  if (atrPct >= 0.8 && atrPct <= 3.2) { longScore += 10; shortScore += 10; }
+  else if (atrPct > 0 && atrPct < 0.8) { longScore += 3; shortScore += 3; }
+  if (netQty === 0) { longScore += 6; shortScore += 6; }
+
+  const symKey = String(tick?.symbol || "").toUpperCase();
+  const symStat = aiBrain?.symbolStats?.[symKey];
+  if (symStat && symStat.trades >= 3) {
+    const wr = symStat.wins / symStat.trades;
+    if (wr >= 0.6) { longScore += 8; shortScore += 8; }
+    else if (wr <= 0.3) { longScore -= 12; shortScore -= 12; }
+  }
+
+  longScore = Math.min(100, Math.max(0, Math.round(longScore)));
+  shortScore = canShort ? Math.min(100, Math.max(0, Math.round(shortScore))) : 0;
+
+  const preferredSide = shortScore > longScore ? "SHORT" : "LONG";
+  const score = preferredSide === "SHORT" ? shortScore : longScore;
+  const activeReasons = preferredSide === "SHORT" ? shortReasons : longReasons;
+  if (activeReasons.length === 0) activeReasons.push(atrPct < 0.8 ? "Low volatility" : "Neutral flow");
+
+  const confidence = score >= 70 ? "HIGH" : score >= 50 ? "MEDIUM" : "LOW";
+  const shouldTrade = score >= 35;
+  const reason = "Score " + score + "/100 (" + preferredSide + " L:" + longScore + "/S:" + shortScore + ") — " + activeReasons.slice(0, 4).join(", ");
 
   return {
     score,
+    longScore,
+    shortScore,
+    preferredSide,
     confidence,
     shouldTrade,
     reason,
-    reasons: reasons.length > 0 ? reasons : ['Weak setup'],
+    reasons: activeReasons,
     vwapSpreadPct,
     emaAlignment,
     atrPct,
+    rangePos,
+    relStrength,
   };
 }

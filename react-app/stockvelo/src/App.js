@@ -871,6 +871,10 @@ let reservedOpenCount = openPositions.length;
       : strategyType;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
+      if (!signal.isExit && !pos) {
+        if (signal.action === "BUY" && Number(tradeScore.longScore) < _minRequiredScore) { logSkip(token, inst.symbol, "long institutional score reject (L:" + tradeScore.longScore + " < " + _minRequiredScore + ")"); return; }
+        if (signal.action === "SELL" && Number(tradeScore.shortScore) < _minRequiredScore) { logSkip(token, inst.symbol, "short institutional score reject (S:" + tradeScore.shortScore + " < " + _minRequiredScore + ")"); return; }
+      }
 
     // ===== Set in-flight & cooldown BEFORE async AI calls to block concurrent ticks ====
     inFlightTokensRef.current.add(token);
