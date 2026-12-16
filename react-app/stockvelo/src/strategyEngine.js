@@ -93,7 +93,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     if (strategyType === 'VWAP_PULLBACK' && ltp < vwap && profitPct > 0.15) return { action: 'SELL', isExit: true, reason: 'Opposite VWAP close' };
     if ((strategyType === 'ORB' || strategyType === 'TOP_RISING_REVERSAL') && peakPrice > pos.avgPrice && ltp <= atrTrailStop) return { action: 'SELL', isExit: true, reason: 'ATR Trailing Stop hit' };
     if (profitPct <= -config.hardStopLossPct) return { action: 'SELL', isExit: true, reverseTo: (strategyType === 'TOP_RISING_REVERSAL' && canShort) ? 'SELL' : null, reason: 'Long Reversal Stop (' + profitPct.toFixed(2) + '%)' };
-    if (strategyType === 'AGGRESSIVE_MOMENTUM_GAMBLE') {
+    if (false && strategyType === 'AGGRESSIVE_MOMENTUM_GAMBLE') {
     if ((ind.count || 0) < (ind.minBars || 15)) return null;
     const minBuyRsi = Number(config.rsiBuyThreshold ?? 55);
     const maxSellRsi = 100 - minBuyRsi;
@@ -337,6 +337,10 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", ind, t
     else if (wr <= 0.3) { longScore -= 12; shortScore -= 12; }
   }
 
+  if (strategyType !== "MEAN_REVERSION") {
+    if (rsi14 > 80) { longScore -= 35; longReasons.push("Exhausted overbought RSI " + rsi14.toFixed(0)); }
+    if (rsi14 < 20) { shortScore -= 35; shortReasons.push("Exhausted oversold RSI " + rsi14.toFixed(0)); }
+  }
   longScore = Math.min(100, Math.max(0, Math.round(longScore)));
   shortScore = canShort ? Math.min(100, Math.max(0, Math.round(shortScore))) : 0;
 
