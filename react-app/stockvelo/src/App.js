@@ -1496,7 +1496,7 @@ setOrders(new Array());
     }
   }, [angelAuthToken]);
   useEffect(() => { refreshLiveHoldings(); }, [refreshLiveHoldings]);
-  const dedupArchiveList = (arr) => { const m = new Map(); (arr || []).forEach((it) => { const dk = String(it.token) + "_" + String(it.productType) + "_" + String(it.closedDate) + "_" + Math.round(Number(it.realizedPnL || 0) * 100); const prev = m.get(dk); if (!prev || (Number(it.avgPrice) !== Number(it.exitPrice) && Number(prev.avgPrice) === Number(prev.exitPrice))) m.set(dk, it); }); return Array.from(m.values()); };
+  const dedupArchiveList = (arr) => { const m = new Map(); (arr || []).forEach((it) => { const dk = String(it.token) + "_" + String(it.productType) + "_" + String(it.closedDate) + "_" + Math.round(Number(it.realizedPnL || 0) * 100); const prev = m.get(dk); if (!prev || (Number(it.avgPrice) !== Number(it.exitPrice) && Number(prev.avgPrice) === Number(prev.exitPrice))) m.set(dk, it); }); return Array.from(m.values()).sort((a,b)=>new Date(b.closedAt||0).getTime()-new Date(a.closedAt||0).getTime()); };
   const [closedArchive, setClosedArchive] = useState([]);
   useEffect(() => {
     let active = true;
@@ -1560,7 +1560,7 @@ setOrders(new Array());
         const seen = new Set(prev.map((x) => x.archiveKey));
         const additions = [];
         closedFromOrders.forEach((p) => {
-          const dt = new Date(p.lastTs || Date.now());
+          const _rawTs = p.lastTs || (p.lastTimeStr ? new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"})+" "+p.lastTimeStr : Date.now()); const dt = isNaN(new Date(_rawTs).getTime()) ? new Date() : new Date(_rawTs);
           const dStr = dt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
           const tStr = p.lastTimeStr || dt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
           const archiveKey = String(p.token) + "_" + p.productType + "_" + dStr + "_" + Math.round(p.realizedPnL * 100);
