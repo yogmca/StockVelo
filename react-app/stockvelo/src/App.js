@@ -941,7 +941,7 @@ let reservedOpenCount = openPositions.length;
     if (!signal.isExit) {
       if (ind.ltp < 20) { logSkip(token, inst.symbol, "LTP < ₹20"); return; }
       if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) { logSkip(token, inst.symbol, "already in position for non-trend regime"); return; }
-      if (reservedOpenCount >= Number(algoConfig.maxOpenPositions || 8)) { logSkip(token, inst.symbol, "max open positions (" + algoConfig.maxOpenPositions + ") reached"); return; }
+      const _maxSlots=Number(algoConfig.maxOpenPositions||8)+(Number(tradeScore.score)>=85?2:0);if(openPositions.some(p=>String(p.token)===String(token)))return;if (reservedOpenCount >= _maxSlots) { logSkip(token, inst.symbol, "max open positions (" + algoConfig.maxOpenPositions + ") reached"); return; }
       const deployedCapital = reservedCapital;
       if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) { logSkip(token, inst.symbol, "capital cap exceeded"); return; }
 
