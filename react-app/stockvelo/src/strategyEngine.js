@@ -259,7 +259,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
 }
 
 // ===== Professional Institutional Stock Scoring System (Long vs Short Probability) =====
-export function scoreTradeSetup({ strategyType, ind, tick, pos, marketRegime = "SIDEWAYS", canShort = false, niftyPct = 0, aiBrain = null }) {
+export function scoreTradeSetup({ strategyType, productType = "INTRADAY", ind, tick, pos, marketRegime = "SIDEWAYS", canShort = false, niftyPct = 0, aiBrain = null }) {
   const { ltp, ema20, ema50, rsi14, adx14, atr14, bb, vwap } = ind;
   const imbalance = Number(tick?.buySellImbalance ?? 0);
   const volume = Number(tick?.volume ?? 0);
