@@ -856,7 +856,11 @@ let reservedOpenCount = openPositions.length;
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
     });
-    const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
+    const _isMcxInst = String(inst?.exchange || "").toUpperCase() === "MCX";
+      const _istPre = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const _preMins = _istPre.getHours() * 60 + _istPre.getMinutes();
+      if (!pos && !_isMcxInst && _preMins < 555) { return; }
+      const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
       if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
