@@ -194,6 +194,7 @@ function App() {
   const cooldownUntilRef = useRef({});
   const inFlightTokensRef = useRef(new Set());
   const exitLockUntilRef = useRef({});
+  const entryLockUntilRef = useRef({});
   const stoppedOutTodayRef = useRef(new Set());
   const pendingAutoOrdersRef = useRef(new Map());
   const openPositionsRef = useRef([]);
@@ -872,6 +873,7 @@ let reservedOpenCount = openPositions.length;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
       if (!signal.isExit && !pos) {
+        if ((entryLockUntilRef.current[token] || 0) > Date.now()) { return; }
         if (signal.action === "BUY" && Number(tradeScore.longScore) < _minRequiredScore) { logSkip(token, inst.symbol, "long institutional score reject (L:" + tradeScore.longScore + " < " + _minRequiredScore + ")"); return; }
         if (signal.action === "SELL" && Number(tradeScore.shortScore) < _minRequiredScore) { logSkip(token, inst.symbol, "short institutional score reject (S:" + tradeScore.shortScore + " < " + _minRequiredScore + ")"); return; }
       }
