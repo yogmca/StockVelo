@@ -161,7 +161,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     }
   }
 
-  if (strategyType === 'AGGRESSIVE_MOMENTUM_GAMBLE') {
+  if (false && strategyType === 'AGGRESSIVE_MOMENTUM_GAMBLE') {
     if ((ind.count || 0) < (ind.minBars || 15)) return null;
     const minBuyRsi = Number(config.rsiBuyThreshold ?? 55);
     const maxSellRsi = 100 - minBuyRsi;
