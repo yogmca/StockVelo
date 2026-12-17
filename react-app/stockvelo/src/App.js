@@ -169,6 +169,7 @@ function App() {
     portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
     trendMinPctChange: 0.5, trendTargetPct: 1.0, trendTrailPct: 0.8, trendReEntryPct: 0.3, trendMaxPyramid: 1,
     maxDailyTrades: 20, maxConsecutiveLosses: 3,
+    minWarmupBars: 15,
   }, ...saved } : {
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
@@ -773,7 +774,7 @@ let reservedOpenCount = openPositions.length;
     const ind = computeIndicators(priceHistoryRef.current[token] || new Array(), tick, inst.fallbackPrice);
       if (!pos) {
         const _hLen = (priceHistoryRef.current[token] || []).length;
-        if (_hLen < 15) {
+        if (_hLen < Number(algoConfig.minWarmupBars)) {
           // silent warm-up wait until 15 bars ready
           return;
         }

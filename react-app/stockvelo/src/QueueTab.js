@@ -19,7 +19,7 @@ export default function QueueTab({ instruments, liveTicks, priceHistoryRef, open
         const tick = liveTicks[inst.token] || {};
         const ltp = Number(tick.ltp || inst.fallbackPrice || 0);
         if (ltp <= 0) return null;
-        const _hist = priceHistoryRef?.current?.[inst.token] || []; if (_hist.length < 15) return null; const ind = computeIndicators(_hist, tick, ltp);
+        const _hist = priceHistoryRef?.current?.[inst.token] || []; if (_hist.length < Number(algoConfig.minWarmupBars)) return null; const ind = computeIndicators(_hist, tick, ltp);
         const isMcx = String(inst.exchange || "").toUpperCase() === "MCX" || /^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(inst.symbol || ""));
         const minReq = isMcx ? minMcx : minNse;
         const sig = evaluateStrategySignal({ strategyType: activeRegime, ind, tick, pos: null, config: algoConfig, canShort });
