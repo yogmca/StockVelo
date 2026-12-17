@@ -153,10 +153,11 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
   }
 
   if (strategyType === 'MEAN_REVERSION') {
-    if (adx14 < config.adxSidewaysMax && ltp <= bb.lower && rsi14 <= config.rsiOversold) {
+    const _istMr=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));const _mrMins=_istMr.getHours()*60+_istMr.getMinutes();if(_mrMins>=555&&_mrMins<585)return null;
+    if (imbalance >= -15 && adx14 < config.adxSidewaysMax && ltp <= bb.lower && rsi14 <= config.rsiOversold) {
       return { action: 'BUY', isExit: false, reason: 'Oversold Lower BB Buy | RSI=' + rsi14.toFixed(1) };
     }
-    if (canShort && adx14 < config.adxSidewaysMax && ltp >= bb.upper && rsi14 >= (100 - config.rsiOversold)) {
+    if (imbalance <= 15 && canShort && adx14 < config.adxSidewaysMax && ltp >= bb.upper && rsi14 >= (100 - config.rsiOversold)) {
       return { action: 'SELL', isExit: false, reason: 'Overbought Upper BB Short | RSI=' + rsi14.toFixed(1) };
     }
   }
