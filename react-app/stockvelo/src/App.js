@@ -865,7 +865,7 @@ let reservedOpenCount = openPositions.length;
       if (!pos && !_isMcxInst && (_preMins < 555 || _preMins >= 914)) { return; }
       if (!pos && _isMcxInst && (_preMins < 930 || _preMins >= 1394)) { return; }
       const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
-      if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){logSkip(token,inst.symbol,"daily max trend exhausted ("+Number(tick?.pctChange||0).toFixed(2)+"%)");return;}
+      if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){cooldownUntilRef.current[token]=now+60000;logSkip(token,inst.symbol,"daily max trend exhausted ("+Number(tick?.pctChange||0).toFixed(2)+"%)");return;}
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
 
     const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
