@@ -331,6 +331,8 @@ export default function StrategyTab({
       numInput('Total Capital Cap (₹)', 'maxTotalCapital', '5000'),
       numInput('Min NSE Score (0-100)', 'minNseScore', '1'),
       numInput('Min MCX Score (0-100)', 'minMcxScore', '1'),
+      numInput('Max NSE Trend (%)', 'maxNseTrendPct', '0.1'),
+      numInput('Max MCX Trend (%)', 'maxMcxTrendPct', '0.1'),
       numInput('Max Daily Trades', 'maxDailyTrades', '5'),
       numInput('Max Consecutive Losses', 'maxConsecutiveLosses', '1')
     ),
