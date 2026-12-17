@@ -24,7 +24,7 @@ export default function QueueTab({ instruments, liveTicks, priceHistoryRef, open
         const minReq = isMcx ? minMcx : minNse;
         const sig = evaluateStrategySignal({ strategyType: activeRegime, ind, tick: { ...tick, symbol: inst.symbol, exchange: inst.exchange }, pos: null, config: algoConfig, canShort });
         if (!sig || sig.isExit || (sig.action !== "BUY" && sig.action !== "SELL")) return null;
-        const sc = scoreTradeSetup({ strategyType: activeRegime, productType, config: algoConfig, ind, tick, pos: null, canShort, niftyPct, aiBrain });
+        const sc = scoreTradeSetup({ strategyType: activeRegime, productType, config: algoConfig, ind, tick: { ...tick, symbol: inst.symbol, exchange: inst.exchange }, pos: null, canShort, niftyPct, aiBrain });
         const side = sig.action === "SELL" ? "SHORT" : "LONG";
         const effectiveScore = sig.action === "SELL" ? sc.shortScore : sc.longScore;
         if (sc.isDailyTrendExhausted || effectiveScore < minReq) return null;
