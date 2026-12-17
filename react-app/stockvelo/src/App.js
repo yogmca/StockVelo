@@ -1126,7 +1126,7 @@ let reservedOpenCount = openPositions.length;
         Object.entries(data.historyMap).forEach(([tok, closes]) => {
           seededTokensRef.current.add(String(tok));
           if (Array.isArray(closes) && closes.length > 0) {
-            const existing = priceHistoryRef.current[tok] || [];
+            const existing = priceHistoryRef.current[token] || [];
             priceHistoryRef.current[tok] = [...closes, ...existing].slice(-50);
           }
         });
