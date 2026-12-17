@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
+const top5HoldMap = {};
 import { computeIndicators, scoreTradeSetup } from './strategyEngine';
 
 const h = React.createElement;
@@ -22,7 +23,7 @@ export default function QueueTab({
     const minNse = Number(algoConfig?.minNseScore ?? 50);
     const minMcx = Number(algoConfig?.minMcxScore ?? 48);
 
-    return (instruments || [])
+    const ranked = (instruments || [])
       .filter((inst) => !openSet.has(String(inst.token)))
       .filter((inst) => {
         const sym = String(inst.symbol || '').toUpperCase();
@@ -69,7 +70,7 @@ export default function QueueTab({
       })
       .filter(Boolean)
       .sort((a, b) => (b.qualified - a.qualified) || (b.score - a.score) || (b.priorityWeight - a.priorityWeight))
-      .slice(0, 25);
+      .slice(0, 25); const nowT=Date.now(); const curTop=new Set(ranked.slice(0,5).map(x=>String(x.token))); Object.keys(top5HoldMap).forEach(k=>{if(!curTop.has(k))delete top5HoldMap[k];}); ranked.slice(0,5).forEach(x=>{const k=String(x.token);if(!top5HoldMap[k])top5HoldMap[k]={since:nowT,hits:0};top5HoldMap[k].hits+=1;}); return ranked.map(x=>{const hInfo=top5HoldMap[String(x.token)];const holdSec=hInfo?Math.max(1,Math.round((nowT-hInfo.since)/1000)):0;return {...x,holdSec,holdHits:hInfo?hInfo.hits:0};}).sort((a,b)=>(b.qualified-a.qualified)||((b.score+Math.min(10,b.holdHits*2))-(a.score+Math.min(10,a.holdHits*2)))||(b.holdSec-a.holdSec));
   }, [instruments, liveTicks, priceHistoryRef, openPositions, algoConfig, productType, strategyType, niftyPct, aiBrain]);
 
   const maxOpen = Number(algoConfig?.maxOpenPositions || 4);
@@ -124,7 +125,7 @@ export default function QueueTab({
             'L:' + item.longScore + ' / S:' + item.shortScore + ' · Book: ' + (item.imbalance >= 0 ? '+' : '') + item.imbalance.toFixed(0) + '% · RSI: ' + item.rsi.toFixed(0)
           ),
           h('div', { style: { fontSize: 11, color: '#0f766e', marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
-            item.reasons.slice(0, 2).join(' · ')
+            (item.holdSec > 0 ? "Held Top 5: " + item.holdSec + "s · " : "") + item.reasons.slice(0, 2).join(' · ')
           )
         )
       )
