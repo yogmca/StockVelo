@@ -135,6 +135,16 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
   }
 
   if (strategyType === 'VWAP_PULLBACK') {
+    const _relNifty = Number(tick?.pctChange || 0);
+    const _imb = Number(tick?.buySellImbalance || 0);
+    const _uiRsiFloor = Number(config.rsiOversold);
+    const _uiRsiCeil = 100 - _uiRsiFloor;
+    if (ltp > vwap * 1.003 && ltp > ema20 && ema20 > ema50 && _relNifty >= 1.2 && _imb >= 18 && rsi14 >= 50 && rsi14 <= _uiRsiCeil) {
+      return { action: "BUY", isExit: false, reason: "Strong Trend Continuation Breakout (+" + _relNifty.toFixed(1) + "% | Book +" + _imb.toFixed(0) + "% | RSI=" + rsi14.toFixed(1) + ")" };
+    }
+    if (canShort && ltp < vwap * 0.997 && ltp < ema20 && ema20 < ema50 && _relNifty <= -1.2 && _imb <= -18 && rsi14 <= 50 && rsi14 >= _uiRsiFloor) {
+      return { action: "SELL", isExit: false, reason: "Strong Trend Continuation Breakdown (" + _relNifty.toFixed(1) + "% | Book " + _imb.toFixed(0) + "% | RSI=" + rsi14.toFixed(1) + ")" };
+    }
     if (ema20 >= ema50 && ltp >= vwap && rsi14 >= config.rsiBuyThreshold && volRatio >= config.minVolSpike && imbalance >= config.minBuyImbalancePct) {
       return { action: 'BUY', isExit: false, reason: 'Bullish VWAP Pullback | RSI=' + rsi14.toFixed(1) };
     }
@@ -317,7 +327,7 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
   if (relStrength >= 0.5) { longScore += 10; longReasons.push("Outperforming NIFTY +" + relStrength.toFixed(1) + "%"); }
   if (relStrength <= -0.5) { shortScore += 10; shortReasons.push("Underperforming NIFTY " + relStrength.toFixed(1) + "%"); }
 
-  const isMcxSym=/^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(tick?.symbol||""));const maxDayTrendPct=isMcxSym?Number(config.maxMcxTrendPct||2.8):Number(config.maxNseTrendPct||3.5);const estDailyRangePct=atrPct>0?Math.max(isMcxSym?2.5:3.2,atrPct*4.5):maxDayTrendPct;const isDailyTrendExhausted=String(productType||"INTRADAY").toUpperCase()==="INTRADAY"&&strategyType!=="MEAN_REVERSION"&&(Math.abs(pctChange)>=maxDayTrendPct||(Math.abs(pctChange)/estDailyRangePct)>=0.9);if(isDailyTrendExhausted){if(pctChange>0){longScore-=25;longReasons.push("Max day trend reached +"+pctChange.toFixed(1)+"%");}if(pctChange<0){shortScore-=25;shortReasons.push("Max day drop reached "+pctChange.toFixed(1)+"%");}}
+  const isMcxSym=/^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(tick?.symbol||""));const maxDayTrendPct=isMcxSym?Number(config.maxMcxTrendPct):Number(config.maxNseTrendPct);const estDailyRangePct=atrPct>0?Math.max(isMcxSym?2.5:3.2,atrPct*4.5):maxDayTrendPct;const isDailyTrendExhausted=String(productType||"INTRADAY").toUpperCase()==="INTRADAY"&&strategyType!=="MEAN_REVERSION"&&(Math.abs(pctChange)>=maxDayTrendPct||(Math.abs(pctChange)/estDailyRangePct)>=0.9);if(isDailyTrendExhausted){if(pctChange>0){longScore-=25;longReasons.push("Max day trend reached +"+pctChange.toFixed(1)+"%");}if(pctChange<0){shortScore-=25;shortReasons.push("Max day drop reached "+pctChange.toFixed(1)+"%");}}
   // 5. Momentum, Volume Surge & ADX Confirmation
   if (pctChange >= 0.6) { longScore += 10; longReasons.push("Up +" + pctChange.toFixed(1) + "%"); }
   if (pctChange <= -0.6) { shortScore += 10; shortReasons.push("Down " + pctChange.toFixed(1) + "%"); }
