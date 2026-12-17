@@ -854,9 +854,7 @@ let reservedOpenCount = openPositions.length;
     } else {
       // ===== Professional: Stock scoring — skip low-quality setups =====
     const tradeScore = scoreTradeSetup({
-      strategyType: strategyType,
-      ind,
-      tick,
+      strategyType: strategyType, productType, config: algoConfig, ind, tick: { ...tick, symbol: inst.symbol, exchange: inst.exchange },
       pos,
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
