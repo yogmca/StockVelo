@@ -890,7 +890,7 @@ let reservedOpenCount = openPositions.length;
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
         if (signal.action && signal.action !== "EXIT") {
       try {
-        const histLen = (priceHistoryRef.current[tok] || []).length;
+        const histLen = (priceHistoryRef.current[token] || []).length;
         const hasEnoughCandles = histLen >= 15;
         if (!hasEnoughCandles) {
           return;
