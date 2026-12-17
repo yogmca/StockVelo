@@ -1561,14 +1561,14 @@ setOrders(new Array());
     const closedFromOrders = Object.values(histMap).filter((p) => p.netQty === 0 && Math.abs(p.realizedPnL || 0) > 0);
     if (closedFromOrders.length > 0) {
       setClosedArchive((prev) => {
-        const seen = new Set(prev.map((x) => x.archiveKey));
+        const seen = new Set(prev.map((x) => x.archiveKey)); const seenSymDate = new Set(prev.map((x) => x.tradingMode+"_"+x.productType+"_"+x.token+"_"+x.closedDate));
         const additions = [];
         closedFromOrders.forEach((p) => {
           const _rawTs = p.lastTs || (p.lastTimeStr ? new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"})+" "+p.lastTimeStr : Date.now()); const dt = isNaN(new Date(_rawTs).getTime()) ? new Date() : new Date(_rawTs);
           const dStr = dt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
           const tStr = p.lastTimeStr || dt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
           const archiveKey = String(p.token) + "_" + p.productType + "_" + dStr + "_" + Math.round(p.realizedPnL * 100);
-          if (!seen.has(archiveKey)) {
+          if (!seen.has(archiveKey) && !seenSymDate.has(tradingMode+"_"+p.productType+"_"+p.token+"_"+dStr)) {
             seen.add(archiveKey);
             additions.push({
               archiveKey,
