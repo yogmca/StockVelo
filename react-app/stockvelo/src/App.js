@@ -3,6 +3,7 @@ import './App.css';
 import { computeIndicators, evaluateStrategySignal, scoreTradeSetup } from './strategyEngine';
 import { loadAiBrain, fetchCloudAiBrain, resetAiBrain, selectOptimalRegime, getAdaptedConfig, recordTradeOutcome, scoreMarketCondition } from './aiStrategyBrain';
 import StrategyTab from './StrategyTab';
+import QueueTab from './QueueTab';
 import AiChatTab from './AiChatTab';
 import { HomeTab, WatchlistTab, TradeTab, PositionsTab, BackupTab, HistoryTab } from './MarketTabs';
 
@@ -1632,6 +1633,7 @@ const tabs = [
 { id: 'positions', label: 'Positions (' + openPositions.length + ')' },
 { id: 'backup', label: 'Backup (' + closedArchive.length + ')' },
 { id: 'strategy', label: algoEnabled ? 'Auto Strategy [ON]' : 'Auto Strategy' },
+{ id: 'queue', label: 'Queue (Top 25)' },
 { id: 'ai', label: 'AI Assistant' },
     { id: 'history', label: 'History' },
 ];
@@ -1723,6 +1725,7 @@ tab === 'trade' && h(TradeTab, { tradingMode, productType, setProductType, instr
 tab === 'positions' && h(PositionsTab, { tradingMode, positions, openPositions, squareOffAll, executeOrder, totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL }),
 tab === 'backup' && h(BackupTab, { tradingMode, closedArchive }),
 tab === 'strategy' && h(StrategyTab, { marketSector, setMarketSector, tradingMode, productType, algoEnabled, setAlgoEnabled, strategyType, setStrategyType, algoConfig, setAlgoConfig, instruments, instrumentByToken, priceHistoryRef, liveTicks, algoLogs, setAlgoLogs, appendAlgoLog, simulateRegimeTick, autoScanEnabled, setAutoScanEnabled, runAutoMarketScan, premarketBrief, setPremarketBrief: (val) => { setPremarketBrief(val); try { sessionStorage.setItem('sv_premarket_brief', JSON.stringify(val)); } catch {} }, aiBrain, onResetAiBrain: () => setAiBrain(resetAiBrain()), onLoadCatalystStocks: (cats) => { const valid = (cats || []).filter((c) => c && c.token); if (!valid.length) return; setInstruments((prev) => { const seen = new Set(prev.map((p) => String(p.token))); const add = valid.filter((c) => !seen.has(String(c.token))).map((c) => ({ ...c, fallbackPrice: c.quote?.ltp || 0 })); return [...add, ...prev]; }); setAlgoConfig((prev) => ({ ...prev, selectedTokens: Array.from(new Set([...valid.map((c) => String(c.token)), ...(prev.selectedTokens || [])])).slice(0, 20) })); syncWatchlistWithBackend(valid); appendAlgoLog('Loaded ' + valid.length + ' Pre-Market Catalyst stocks into Auto Strategy watchlist!', 'INFO'); }, squareOffAll, openPositions }),
+tab === 'queue' && h(QueueTab, { instruments, liveTicks, priceHistoryRef, openPositions, algoConfig, productType, strategyType, aiBrain }),
 tab === 'ai' && h(AiChatTab, { apiBase: API_BASE, tradingMode, angelClientId }),
         tab === 'history' && h(HistoryTab, { tradingMode, orders, clearPaperOrders })
 ),
