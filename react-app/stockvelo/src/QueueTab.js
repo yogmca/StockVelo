@@ -22,7 +22,7 @@ export default function QueueTab({ instruments, liveTicks, priceHistoryRef, open
         const _hist = priceHistoryRef?.current?.[inst.token] || []; if (_hist.length < Number(algoConfig.minWarmupBars)) return null; const ind = computeIndicators(_hist, tick, ltp);
         const isMcx = String(inst.exchange || "").toUpperCase() === "MCX" || /^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(inst.symbol || ""));
         const minReq = isMcx ? minMcx : minNse;
-        const sig = evaluateStrategySignal({ strategyType: activeRegime, ind, tick, pos: null, config: algoConfig, canShort });
+        const sig = evaluateStrategySignal({ strategyType: activeRegime, ind, tick: { ...tick, symbol: inst.symbol, exchange: inst.exchange }, pos: null, config: algoConfig, canShort });
         if (!sig || sig.isExit || (sig.action !== "BUY" && sig.action !== "SELL")) return null;
         const sc = scoreTradeSetup({ strategyType: activeRegime, productType, config: algoConfig, ind, tick, pos: null, canShort, niftyPct, aiBrain });
         const side = sig.action === "SELL" ? "SHORT" : "LONG";
