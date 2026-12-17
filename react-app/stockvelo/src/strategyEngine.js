@@ -260,7 +260,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
 }
 
 // ===== Professional Institutional Stock Scoring System (Long vs Short Probability) =====
-export function scoreTradeSetup({ strategyType, productType = "INTRADAY", ind, tick, pos, marketRegime = "SIDEWAYS", canShort = false, niftyPct = 0, aiBrain = null }) {
+export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config = {}, ind, tick, pos, marketRegime = "SIDEWAYS", canShort = false, niftyPct = 0, aiBrain = null }) {
   const { ltp, ema20, ema50, rsi14, adx14, atr14, bb, vwap } = ind;
   const imbalance = Number(tick?.buySellImbalance ?? 0);
   const volume = Number(tick?.volume ?? 0);
@@ -317,7 +317,7 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", ind, t
   if (relStrength >= 0.5) { longScore += 10; longReasons.push("Outperforming NIFTY +" + relStrength.toFixed(1) + "%"); }
   if (relStrength <= -0.5) { shortScore += 10; shortReasons.push("Underperforming NIFTY " + relStrength.toFixed(1) + "%"); }
 
-  const isMcxSym=/^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(tick?.symbol||""));const maxDayTrendPct=isMcxSym?2.8:3.5;const estDailyRangePct=atrPct>0?Math.max(isMcxSym?2.5:3.2,atrPct*4.5):maxDayTrendPct;const isDailyTrendExhausted=String(productType||"INTRADAY").toUpperCase()==="INTRADAY"&&strategyType!=="MEAN_REVERSION"&&(Math.abs(pctChange)>=maxDayTrendPct||(Math.abs(pctChange)/estDailyRangePct)>=0.9);if(isDailyTrendExhausted){if(pctChange>0){longScore-=25;longReasons.push("Max day trend reached +"+pctChange.toFixed(1)+"%");}if(pctChange<0){shortScore-=25;shortReasons.push("Max day drop reached "+pctChange.toFixed(1)+"%");}}
+  const isMcxSym=/^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(tick?.symbol||""));const maxDayTrendPct=isMcxSym?Number(config.maxMcxTrendPct||2.8):Number(config.maxNseTrendPct||3.5);const estDailyRangePct=atrPct>0?Math.max(isMcxSym?2.5:3.2,atrPct*4.5):maxDayTrendPct;const isDailyTrendExhausted=String(productType||"INTRADAY").toUpperCase()==="INTRADAY"&&strategyType!=="MEAN_REVERSION"&&(Math.abs(pctChange)>=maxDayTrendPct||(Math.abs(pctChange)/estDailyRangePct)>=0.9);if(isDailyTrendExhausted){if(pctChange>0){longScore-=25;longReasons.push("Max day trend reached +"+pctChange.toFixed(1)+"%");}if(pctChange<0){shortScore-=25;shortReasons.push("Max day drop reached "+pctChange.toFixed(1)+"%");}}
   // 5. Momentum, Volume Surge & ADX Confirmation
   if (pctChange >= 0.6) { longScore += 10; longReasons.push("Up +" + pctChange.toFixed(1) + "%"); }
   if (pctChange <= -0.6) { shortScore += 10; shortReasons.push("Down " + pctChange.toFixed(1) + "%"); }

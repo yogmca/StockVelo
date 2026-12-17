@@ -20,8 +20,8 @@ export default function QueueTab({
   const rankedQueue = useMemo(() => {
     const openSet = new Set((openPositions || []).map((p) => String(p.token)));
     const canShort = Boolean(algoConfig?.allowShortSell) && productType === 'INTRADAY';
-    const minNse = Number(algoConfig?.minNseScore ?? 50);
-    const minMcx = Number(algoConfig?.minMcxScore ?? 48);
+    const minNse = Number(algoConfig.minNseScore);
+    const minMcx = Number(algoConfig.minMcxScore);
 
     const ranked = (instruments || [])
       .filter((inst) => !openSet.has(String(inst.token)))
@@ -40,6 +40,7 @@ export default function QueueTab({
         const sc = scoreTradeSetup({
           strategyType: strategyType === 'AI_AUTO_ADAPTIVE' ? 'VWAP_PULLBACK' : strategyType,
           productType,
+          config: algoConfig,
           ind,
           tick,
           pos: null,
@@ -73,7 +74,7 @@ export default function QueueTab({
       .slice(0, 25); const nowT=Date.now(); const curTop=new Set(ranked.slice(0,5).map(x=>String(x.token))); Object.keys(top5HoldMap).forEach(k=>{if(!curTop.has(k))delete top5HoldMap[k];}); ranked.slice(0,5).forEach(x=>{const k=String(x.token);if(!top5HoldMap[k])top5HoldMap[k]={since:nowT,hits:0};top5HoldMap[k].hits+=1;}); return ranked.map(x=>{const hInfo=top5HoldMap[String(x.token)];const holdSec=hInfo?Math.max(1,Math.round((nowT-hInfo.since)/1000)):0;return {...x,holdSec,holdHits:hInfo?hInfo.hits:0};}).sort((a,b)=>(b.qualified-a.qualified)||((b.score+Math.min(10,b.holdHits*2))-(a.score+Math.min(10,a.holdHits*2)))||(b.holdSec-a.holdSec));
   }, [instruments, liveTicks, priceHistoryRef, openPositions, algoConfig, productType, strategyType, niftyPct, aiBrain]);
 
-  const maxOpen = Number(algoConfig?.maxOpenPositions || 4);
+  const maxOpen = Number(algoConfig.maxOpenPositions);
   const slotsOpen = Math.max(0, maxOpen - (openPositions || []).length);
   const top5 = rankedQueue.slice(0, 5);
 
