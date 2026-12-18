@@ -490,7 +490,7 @@ export default function StrategyTab({
             try {
               const hKey = "stockvelo_ai_improviser_history_v1";
               const prevH = JSON.parse(localStorage.getItem(hKey) || "[]");
-              const normR = String(replyText || "").trim(); if (!prevH.some((h) => String(h.text || "").trim() === normR)) { localStorage.setItem(hKey, JSON.stringify([{ id: Date.now(), time: new Date().toLocaleTimeString(), provider: prov, text: normR }, ...prevH].slice(0, 30))); }
+              const normR = String(replyText || "").trim(); if (!prevH.some((h) => String(h.text || "").split("Active Stream")[0].trim() === normR.split("Active Stream")[0].trim())) { localStorage.setItem(hKey, JSON.stringify([{ id: Date.now(), time: new Date().toLocaleTimeString(), provider: prov, text: normR }, ...prevH].slice(0, 30))); }
             } catch {}
             setIsAuditing(false);
             return;

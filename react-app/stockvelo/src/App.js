@@ -1095,7 +1095,7 @@ let reservedOpenCount = openPositions.length;
           const prov = d.source || "AI Auditor";
           const hKey = "stockvelo_ai_improviser_history_v1";
           const prevH = JSON.parse(localStorage.getItem(hKey) || "[]");
-          const normTxt = String(txt || "").trim(); if (!prevH.some((h) => String(h.text || "").trim() === normTxt)) { localStorage.setItem(hKey, JSON.stringify([{ id: Date.now(), time: new Date().toLocaleTimeString(), provider: prov, text: normTxt }, ...prevH].slice(0, 30))); }
+          const normTxt = String(txt || "").trim(); if (!prevH.some((h) => String(h.text || "").split("Active Stream")[0].trim() === normTxt.split("Active Stream")[0].trim())) { localStorage.setItem(hKey, JSON.stringify([{ id: Date.now(), time: new Date().toLocaleTimeString(), provider: prov, text: normTxt }, ...prevH].slice(0, 30))); }
         }
       } catch {}
     };
