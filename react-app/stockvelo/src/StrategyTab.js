@@ -521,7 +521,7 @@ export default function StrategyTab({
             h('button', { onClick: () => simulateRegimeTick('BREAKOUT'), style: { fontSize: 12 } }, 'Test BUY Breakout'),
             h('button', { onClick: () => simulateRegimeTick('MEAN_REV'), style: { fontSize: 12 } }, 'Test SELL Breakdown'),
             h('button', { onClick: () => simulateRegimeTick('PROFIT'), style: { fontSize: 12 } }, 'Test +1.8% Exit'),
-            h('button', { onClick: () => { if (logTab === "ALL") { setAlgoLogs(new Array()); } else { localStorage.removeItem("stockvelo_ai_audit_logs_v1"); setAiAuditReport(""); setAlgoLogs((p) => [...p]); } }, style: { fontSize: 12 } }, 'Clear')
+            h('button', { onClick: () => { if (logTab === "ALL") { setAlgoLogs(new Array()); } else { localStorage.removeItem("stockvelo_ai_audit_logs_v1"); localStorage.removeItem("stockvelo_ai_improviser_history_v1"); setAiAuditReport(""); setAlgoLogs((p) => [...p]); } }, style: { fontSize: 12 } }, 'Clear')
           )
         ),
         logTab === "IMPROVE"
