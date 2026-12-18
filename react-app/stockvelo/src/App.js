@@ -853,7 +853,9 @@ let reservedOpenCount = openPositions.length;
       }
     } else {
       // ===== Professional: Stock scoring — skip low-quality setups =====
-    const tradeScore = scoreTradeSetup({
+    const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
+      const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE" ? (aiRegimeRef.current.regime && Date.now() - aiRegimeRef.current.lastCall < 60000 ? aiRegimeRef.current.regime : (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext))) : strategyType;
+      const tradeScore = scoreTradeSetup({
       strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick: { ...tick, symbol: inst.symbol, exchange: inst.exchange },
       pos,
       marketRegime: liveMarketRegime,
