@@ -869,7 +869,7 @@ let reservedOpenCount = openPositions.length;
       const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
       if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){cooldownUntilRef.current[token]=now+60000;logSkip(token,inst.symbol,"daily max trend exhausted ("+Number(tick?.pctChange||0).toFixed(2)+"%)");return;}
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
-    const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
+    const signal = evaluateStrategySignal({ strategyType: strategyType === "AI_AUTO_ADAPTIVE" ? "VWAP_PULLBACK" : strategyType, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
       if (!signal.isExit && !pos) {
         if ((entryLockUntilRef.current[token] || 0) > Date.now()) { return; }
