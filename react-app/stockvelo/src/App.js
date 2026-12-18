@@ -853,12 +853,6 @@ let reservedOpenCount = openPositions.length;
       }
     } else {
       // ===== Professional: Stock scoring — skip low-quality setups =====
-      const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
-      const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
-        ? (aiRegimeRef.current.regime && Date.now() - aiRegimeRef.current.lastCall < 60000
-          ? aiRegimeRef.current.regime
-          : (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext)))
-        : strategyType;
     const tradeScore = scoreTradeSetup({
       strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick: { ...tick, symbol: inst.symbol, exchange: inst.exchange },
       pos,
@@ -873,13 +867,6 @@ let reservedOpenCount = openPositions.length;
       const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
       if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){cooldownUntilRef.current[token]=now+60000;logSkip(token,inst.symbol,"daily max trend exhausted ("+Number(tick?.pctChange||0).toFixed(2)+"%)");return;}
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
-
-    const effectiveConfig = strategyType === "AI_AUTO_ADAPTIVE" ? getAdaptedConfig(algoConfig, aiBrain, marketContext) : algoConfig;
-    const chosenRegime = strategyType === "AI_AUTO_ADAPTIVE"
-      ? (aiRegimeRef.current.regime && Date.now() - aiRegimeRef.current.lastCall < 60000
-        ? aiRegimeRef.current.regime
-        : (pos && activeRegimeByTokenRef.current[token] ? activeRegimeByTokenRef.current[token] : selectOptimalRegime(aiBrain, ind, marketContext)))
-      : strategyType;
     const signal = evaluateStrategySignal({ strategyType: chosenRegime, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
       if (!signal.isExit && !pos) {
