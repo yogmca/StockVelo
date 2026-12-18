@@ -1056,7 +1056,7 @@ let reservedOpenCount = openPositions.length;
   };
 
   // Run up to 8 stock evaluations concurrently in parallel
-  const CONCURRENCY = 8;
+  const CONCURRENCY = Math.min(16, Math.max(1, Number(algoConfig.parallelWorkers || 8)));
   let cursor = 0;
   const workers = Array.from({ length: Math.min(CONCURRENCY, tradableTokens.length) }, async () => {
     while (cursor < tradableTokens.length) {
