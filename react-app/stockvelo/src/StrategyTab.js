@@ -450,6 +450,17 @@ export default function StrategyTab({
     (() => {
       let savedAudit = [];
       try { savedAudit = JSON.parse(localStorage.getItem("stockvelo_ai_audit_logs_v1") || "[]"); } catch {}
+      if (savedAudit.length === 0 && Array.isArray(algoLogs) && algoLogs.length > 0) {
+        savedAudit = algoLogs.filter((l) => {
+          const m = String(l.message || "");
+          return l.type === "BUY" || l.type === "SELL" || m.startsWith("AI Signal Confirm:") || m.startsWith("AI Signal Reject:") || m.startsWith("Order REJECTED:") || m.includes("Trailing Stop") || m.includes("Stop-Loss") || m.includes("Take-Profit");
+        }).map((l) => {
+          const m = String(l.message || "");
+          const isMissed = m.startsWith("Order REJECTED:") || (m.startsWith("AI Signal Reject:") && (m.includes("Neutral setup") || m.includes("not overbought enough") || m.includes("fight trend")));
+          return { ...l, category: isMissed ? "MISSED" : "EXEC_AI" };
+        });
+        if (savedAudit.length > 0) { try { localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(savedAudit)); } catch {} }
+      }
       const execAiLogs = savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH");
       const missedLogs = savedAudit.filter((x) => x.category === "MISSED" || x.category === "BOTH");
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : algoLogs;
@@ -511,7 +522,7 @@ export default function StrategyTab({
         logTab === "IMPROVE"
           ? h('div', { style: { padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 12 } },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
-                h('strong', { style: { color: '#0f172a' } }, 'AI Strategy Brain — Live Log Auditor & Improvement Advisor (" + detectedProvider + ")'),
+                h('strong', { style: { color: '#0f172a' } }, `AI Strategy Brain — Live Log Auditor & Improvement Advisor (${detectedProvider})`),
                 h('button', { onClick: runAiSelfAudit, disabled: isAuditing, style: { padding: '4px 10px', fontSize: 12, fontWeight: 600, background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' } }, isAuditing ? 'Analyzing Logs...' : 'Re-Run AI Log Audit')
               ),
               h('pre', { style: { whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0, lineHeight: 1.5, color: '#1e293b' } }, aiAuditReport || 'Click "Re-Run AI Log Audit" to scan executed trades and non-UI missed setups.')
