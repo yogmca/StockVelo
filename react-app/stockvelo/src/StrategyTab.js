@@ -15,6 +15,9 @@ export default function StrategyTab({
 }) {
   const [briefLoading, setBriefLoading] = useState(false);
   const [scanPage, setScanPage] = useState(1);
+  const [logTab, setLogTab] = useState('ALL');
+  const [aiAuditReport, setAiAuditReport] = useState('');
+  const [isAuditing, setIsAuditing] = useState(false);
   const [scanLimit, setScanLimit] = useState(20);
   const [scanSearch, setScanSearch] = useState('');
   const [dbScanData, setDbScanData] = useState({ rows: [], total: 0, totalPages: 1, tradingDate: '' });
@@ -443,26 +446,78 @@ export default function StrategyTab({
           )
         );
       })(),
-    h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' } },
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
-        h('strong', null, 'Strategy Log (' + algoLogs.length + ')'),
-        h('div', { style: { display: 'flex', gap: 6 } },
-          h('button', { onClick: () => simulateRegimeTick('BREAKOUT'), style: { fontSize: 12 } }, 'Test BUY Breakout'),
-          h('button', { onClick: () => simulateRegimeTick('MEAN_REV'), style: { fontSize: 12 } }, 'Test SELL Breakdown'),
-          h('button', { onClick: () => simulateRegimeTick('PROFIT'), style: { fontSize: 12 } }, 'Test +1.8% Exit'),
-          h('button', { onClick: () => setAlgoLogs(new Array()), style: { fontSize: 12 } }, 'Clear')
-        )
-      ),
-      h('div', { style: { maxHeight: 200, overflowY: 'auto', fontSize: 12 } },
-        algoLogs.length === 0
-          ? h('p', { style: { color: '#666', margin: 0 } }, 'Enable Auto-Search or Start Auto Strategy to scan live NSE stocks.')
-          : algoLogs.map((l) =>
-              h('div', {
-                key: l.id,
-                style: { padding: '5px 0', borderBottom: '1px solid #eee', color: l.type === 'BUY' ? '#0f766e' : l.type === 'SELL' ? '#b45309' : '#333', fontWeight: l.type !== 'INFO' ? 600 : 400 },
-              }, '[' + l.time + '] ' + l.message)
+    (() => {
+      let savedAudit = [];
+      try { savedAudit = JSON.parse(localStorage.getItem("stockvelo_ai_audit_logs_v1") || "[]"); } catch {}
+      const execAiLogs = savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH");
+      const missedLogs = savedAudit.filter((x) => x.category === "MISSED" || x.category === "BOTH");
+      const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : algoLogs;
+      const runAiSelfAudit = async () => {
+        setIsAuditing(true);
+        try {
+          const vetoCounts = {};
+          missedLogs.forEach((m) => {
+            const r = String(m.message || "").split("—")[1]?.trim() || String(m.message || "").slice(0, 60);
+            vetoCounts[r] = (vetoCounts[r] || 0) + 1;
+          });
+          const topVetoes = Object.entries(vetoCounts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => k + " (" + v + "x)").join("; ") || "None";
+          const recentFills = execAiLogs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 12).map((x) => "[" + x.time + "] " + x.message).join("\n") || "No fills recorded yet";
+          const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
+          const prompt = "You are an algorithmic trading strategy auditor. Analyze these live trading logs and suggest 3 concrete code or strategy logic improvements (NOT UI parameter changes):\nBrain Stats: " + brainStats + "\nTop Non-UI Missed Setups / LLM Vetoes: " + topVetoes + "\nRecent Fills:\n" + recentFills;
+          const resp = await fetch("http://127.0.0", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: "qwen2.5:7b", temperature: 0.2, messages: [{ role: "system", content: "Give 3 concise, actionable bullet points diagnosing missed setups, LLM veto patterns, and exact strategy logic improvements." }, { role: "user", content: prompt }] })
+          });
+          const data = await resp.json();
+          const text = data?.choices?.[0]?.message?.content || "Deterministic Audit — Top Non-UI Vetoes: " + topVetoes + ". Brain: " + brainStats;
+          setAiAuditReport(text);
+        } catch (err) {
+          const vetoCounts = {};
+          missedLogs.forEach((m) => { const r = String(m.message || "").split("—")[1]?.trim() || "Veto"; vetoCounts[r] = (vetoCounts[r] || 0) + 1; });
+          const topVetoes = Object.entries(vetoCounts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => k + " (" + v + "x)").join("; ") || "None";
+          setAiAuditReport("Live Strategy Audit Summary:\n• Non-UI Missed Setups / LLM Vetoes (" + missedLogs.length + " total): " + topVetoes + "\n• Executed & AI Confirmations Logged: " + execAiLogs.length + "\n• Suggestion: Review top recurring LLM veto reasons above to relax overly strict regime filters while keeping hard stop-loss protection active.");
+        }
+        setIsAuditing(false);
+      };
+      const tabBtn = (id, label) => h('button', {
+        onClick: () => { setLogTab(id); if (id === "IMPROVE" && !aiAuditReport) runAiSelfAudit(); },
+        style: { padding: '4px 10px', fontSize: 12, fontWeight: 600, borderRadius: 4, border: '1px solid #cbd5e1', background: logTab === id ? '#0f172a' : '#f8fafc', color: logTab === id ? '#fff' : '#1e293b', cursor: 'pointer' }
+      }, label);
+      return h('div', { style: { padding: 12, background: '#fff', borderRadius: 6, border: '1px solid #ddd' } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+            tabBtn('ALL', 'All Logs (' + algoLogs.length + ')'),
+            tabBtn('EXEC_AI', 'Bought & AI Decisions (' + execAiLogs.length + ')'),
+            tabBtn('MISSED', 'Missed Setups & Issues (' + missedLogs.length + ')'),
+            tabBtn('IMPROVE', 'AI Brain Improviser')
+          ),
+          h('div', { style: { display: 'flex', gap: 6 } },
+            h('button', { onClick: () => simulateRegimeTick('BREAKOUT'), style: { fontSize: 12 } }, 'Test BUY Breakout'),
+            h('button', { onClick: () => simulateRegimeTick('MEAN_REV'), style: { fontSize: 12 } }, 'Test SELL Breakdown'),
+            h('button', { onClick: () => simulateRegimeTick('PROFIT'), style: { fontSize: 12 } }, 'Test +1.8% Exit'),
+            h('button', { onClick: () => { if (logTab === "ALL") { setAlgoLogs(new Array()); } else { localStorage.removeItem("stockvelo_ai_audit_logs_v1"); setAiAuditReport(""); setAlgoLogs((p) => [...p]); } }, style: { fontSize: 12 } }, 'Clear')
+          )
+        ),
+        logTab === "IMPROVE"
+          ? h('div', { style: { padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 12 } },
+              h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
+                h('strong', { style: { color: '#0f172a' } }, 'AI Strategy Brain — Live Log Auditor & Improvement Advisor (Ollama qwen2.5:7b)'),
+                h('button', { onClick: runAiSelfAudit, disabled: isAuditing, style: { padding: '4px 10px', fontSize: 12, fontWeight: 600, background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' } }, isAuditing ? 'Analyzing Logs...' : 'Re-Run AI Log Audit')
+              ),
+              h('pre', { style: { whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0, lineHeight: 1.5, color: '#1e293b' } }, aiAuditReport || 'Click "Re-Run AI Log Audit" to scan executed trades and non-UI missed setups.')
             )
-      )
-    )
+          : h('div', { style: { maxHeight: 240, overflowY: 'auto', fontSize: 12 } },
+              activeList.length === 0
+                ? h('p', { style: { color: '#666', margin: 0 } }, logTab === "ALL" ? 'Enable Auto-Search or Start Auto Strategy to scan live NSE stocks.' : 'No entries recorded in this tab yet — live fills, LLM decisions, and non-UI missed setups will appear here automatically.')
+                : activeList.map((l) =>
+                    h('div', {
+                      key: l.id,
+                      style: { padding: '5px 0', borderBottom: '1px solid #eee', color: l.type === 'BUY' ? '#0f766e' : l.type === 'SELL' ? '#b45309' : l.category === 'MISSED' ? '#b91c1c' : '#333', fontWeight: l.type !== 'INFO' || l.category === 'MISSED' ? 600 : 400 },
+                    }, '[' + l.time + '] ' + l.message)
+                  )
+            )
+      );
+    })()
   );
 }
