@@ -340,7 +340,8 @@ export default function StrategyTab({
       numInput('Max Daily Trades', 'maxDailyTrades', '5'),
       numInput('Max Consecutive Losses', 'maxConsecutiveLosses', '1'),
       numInput('Min Warmup Bars', 'minWarmupBars', '1'),
-      numInput('Parallel Scan Workers (1-16)', 'parallelWorkers', '1')
+      numInput('Parallel Scan Workers (1-16)', 'parallelWorkers', '1'),
+      numInput('MCX Triple Boost (pts)', 'mcxTripleBoost', '1')
     ),
     (() => {
         const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
