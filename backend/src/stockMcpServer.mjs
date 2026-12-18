@@ -1270,7 +1270,7 @@ res.status(500).json({ success: false, message: err.message });
           if (txt) return res.json({ success: true, source: "Gemini 2.5 Flash-Lite", answer: txt });
         } catch {}
       }
-      return res.json({ success: true, source: "Deterministic Engine", answer: "• Non-UI Missed Setups: " + (topVetoes || "None") + "\n• Brain Memory: " + (brainStats || "N/A") + "\n• Suggestion: Review recurring LLM veto reasons to refine regime filters." });
+      return res.json({ success: true, source: "Deterministic Engine (Live Session)", answer: "1. Non-UI Missed Setups / LLM Vetoes: " + (topVetoes || "None logged yet") + ".\n2. Strategy Brain Memory: " + (brainStats || "Active session — accumulating live trade outcomes") + ".\n3. Active Book & Fills: " + String(recentFills || "Monitoring live ticks").replace(/\n/g, " | ") });
     } catch (err) {
       return res.status(500).json({ success: false, message: err.message });
     }
