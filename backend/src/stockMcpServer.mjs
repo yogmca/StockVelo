@@ -1250,7 +1250,7 @@ res.status(500).json({ success: false, message: err.message });
       const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
       const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
       try {
-        const oResp = await axios.post(ollamaHost + "/v1/chat/completions", { model: ollamaModel, keep_alive: "30m", temperature: 0.2, messages: [{ role: "system", content: "Return 3 concise, high-impact bullet points diagnosing missed setups, LLM veto patterns, and concrete strategy code improvements." }, { role: "user", content: auditPrompt }] }, { headers: { "Content-Type": "application/json" }, timeout: 20000 });
+        const oResp = await axios.post(ollamaHost + "/v1/chat/completions", { model: ollamaModel, keep_alive: "30m", temperature: 0.2, messages: [{ role: "system", content: "You are auditing StockVelo (which ALREADY has live Angel One WebSocket ticks, EMA20/50, RSI14, ADX14, VWAP, order-book imbalance, ATR trailing stops, and LLM entry confirmation). NEVER suggest generic advice like adding real-time data or backtesting. Based ONLY on the Strategy Brain stats, Missed Setups/LLM vetoes, and Recent Fills provided, give 3 specific, concrete StockVelo strategy logic or scoring fixes (referencing exact symbols, veto reasons, or strategy regimes)." }, { role: "user", content: auditPrompt }] }, { headers: { "Content-Type": "application/json" }, timeout: 20000 });
         const txt = oResp.data?.choices?.at(0)?.message?.content;
         if (txt) return res.json({ success: true, source: "Ollama " + ollamaModel, answer: txt });
       } catch {}
