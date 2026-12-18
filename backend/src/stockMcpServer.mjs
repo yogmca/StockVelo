@@ -1191,7 +1191,7 @@ res.status(500).json({ success: false, message: err.message });
           keep_alive: "30m",
           temperature: 0.1,
           messages: [
-            { role: "system", content: "Output strictly valid JSON with boolean approve and short string reason." },
+            { role: "system", content: "Output strictly valid JSON with boolean approve and short string reason. Do NOT reject a BUY setup solely because marketRegime is BEARISH if the stock shows strong relative strength (above VWAP, bullish EMA, strong buy book or score >= 75)." },
             { role: "user", content: prompt },
           ],
         },
@@ -1213,7 +1213,7 @@ res.status(500).json({ success: false, message: err.message });
             temperature: 0.1,
             max_tokens: 120,
             messages: [
-              { role: "system", content: "Output strictly valid JSON with boolean approve and short string reason." },
+              { role: "system", content: "Output strictly valid JSON with boolean approve and short string reason. Do NOT reject a BUY setup solely because marketRegime is BEARISH if the stock shows strong relative strength (above VWAP, bullish EMA, strong buy book or score >= 75)." },
               { role: "user", content: prompt },
             ],
           },
