@@ -1072,7 +1072,6 @@ let reservedOpenCount = openPositions.length;
   useEffect(() => {
     if (!algoEnabled) return;
     cooldownUntilRef.current = {};
-    lastLogTimeByTokenRef.current = {};
   }, [algoConfig.maxOpenPositions, algoConfig.minNseScore, algoConfig.minMcxScore, algoConfig.maxNseTrendPct, algoConfig.maxMcxTrendPct, algoConfig.parallelWorkers, algoConfig.maxCapitalPerStock, algoConfig.maxTotalCapital, algoConfig.stopLossPct, algoConfig.takeProfitPct, algoConfig.atrMultiplier, algoEnabled]);
 
   
