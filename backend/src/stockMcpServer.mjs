@@ -1243,6 +1243,39 @@ res.status(500).json({ success: false, message: err.message });
   }
 
   // ===== NEW: AI Strategy Signal API Routes =====
+  app.post('/api/ai/strategy-audit', async (req, res) => {
+    try {
+      const { brainStats, topVetoes, recentFills } = req.body || {};
+      const auditPrompt = "You are StockVelo AI Strategy Auditor. Analyze these live NSE/MCX intraday execution logs and suggest 3 concrete code or strategy logic improvements (NOT UI threshold tweaks):\nStrategy Brain Memory: " + (brainStats || "N/A") + "\nTop Non-UI Missed Setups / LLM Vetoes: " + (topVetoes || "None") + "\nRecent Executed Fills:\n" + (recentFills || "None");
+      const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
+      const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
+      try {
+        const oResp = await axios.post(ollamaHost + "/v1/chat/completions", { model: ollamaModel, keep_alive: "30m", temperature: 0.2, messages: [{ role: "system", content: "Return 3 concise, high-impact bullet points diagnosing missed setups, LLM veto patterns, and concrete strategy code improvements." }, { role: "user", content: auditPrompt }] }, { headers: { "Content-Type": "application/json" }, timeout: 20000 });
+        const txt = oResp.data?.choices?.at(0)?.message?.content;
+        if (txt) return res.json({ success: true, source: "Ollama " + ollamaModel, answer: txt });
+      } catch {}
+      const groqKey = String(process.env.GROQ_API_KEY || "").trim();
+      if (groqKey) {
+        try {
+          const gResp = await axios.post("https://groq.com", { model: "llama-3.1-8b-instant", temperature: 0.2, messages: [{ role: "system", content: "Return 3 concise bullet points diagnosing missed setups and strategy improvements." }, { role: "user", content: auditPrompt }] }, { headers: { Authorization: "Bearer " + groqKey, "Content-Type": "application/json" }, timeout: 10000 });
+          const txt = gResp.data?.choices?.at(0)?.message?.content;
+          if (txt) return res.json({ success: true, source: "Groq llama-3.1-8b-instant", answer: txt });
+        } catch {}
+      }
+      const geminiKey = String(process.env.GEMINI_API_KEY || "").trim();
+      if (geminiKey) {
+        try {
+          const gemResp = await axios.post("https://googleapis.com" + encodeURIComponent(geminiKey), { contents: [{ parts: [{ text: auditPrompt }] }] }, { timeout: 10000 });
+          const txt = gemResp.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (txt) return res.json({ success: true, source: "Gemini 2.5 Flash-Lite", answer: txt });
+        } catch {}
+      }
+      return res.json({ success: true, source: "Deterministic Engine", answer: "• Non-UI Missed Setups: " + (topVetoes || "None") + "\n• Brain Memory: " + (brainStats || "N/A") + "\n• Suggestion: Review recurring LLM veto reasons to refine regime filters." });
+    } catch (err) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
   app.post('/api/ai/strategy-signal', async (req, res) => {
     try {
       const { symbol, regime, side, ltp, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig } = req.body || {};
