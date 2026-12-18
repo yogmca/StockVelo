@@ -462,7 +462,9 @@ export default function StrategyTab({
         });
         if (savedAudit.length > 0) { try { localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(savedAudit)); } catch {} }
       }
-      const execAiLogs = savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH");
+      const liveExecFromLogs = (algoLogs || []).filter((l) => { const m = String(l.message || ""); return l.type === "BUY" || l.type === "SELL" || m.startsWith("EXECUTED ") || m.startsWith("AI Signal Confirm:") || m.includes("STOP-LOSS") || m.includes("TRAILING STOP") || m.includes("TAKE-PROFIT") || m.includes("Square Off"); }).map((l) => ({ ...l, category: "EXEC_AI" }));
+      const seenIds = new Set();
+      const execAiLogs = [...savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH"), ...liveExecFromLogs].filter((x) => { const k = x.time + "_" + x.message; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
       const missedLogs = savedAudit.filter((x) => x.category === "MISSED" || x.category === "BOTH");
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : algoLogs;
       const latestAiLine = execAiLogs.find((x) => String(x.message || "").includes("Ollama ") || String(x.message || "").includes("Groq") || String(x.message || "").includes("Gemini"));
