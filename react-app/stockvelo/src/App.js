@@ -911,7 +911,7 @@ let reservedOpenCount = openPositions.length;
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             symbol: inst.symbol,
-            regime: chosenRegime,
+            regime: (strategyType === "AI_AUTO_ADAPTIVE" ? "VWAP_PULLBACK" : chosenRegime),
             side: signal.action,
             ltp: ind.ltp,
             marketRegime: liveMarketRegime,
