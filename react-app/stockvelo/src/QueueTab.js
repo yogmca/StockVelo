@@ -28,6 +28,7 @@ export default function QueueTab({ instruments, liveTicks, priceHistoryRef, open
         const side = sig.action === "SELL" ? "SHORT" : "LONG";
         const effectiveScore = sig.action === "SELL" ? sc.shortScore : sc.longScore;
         if (sc.isDailyTrendExhausted || effectiveScore < minReq) return null;
+        if ((side === "LONG" && sc.shortScore > sc.longScore) || (side === "SHORT" && sc.longScore > sc.shortScore)) return null;
         return {
           token: inst.token, symbol: inst.symbol, exchange: isMcx ? "MCX" : (inst.exchange || "NSE"),
           ltp, pctChange: Number(tick.pctChange || 0), imbalance: Number(tick.buySellImbalance || 0), rsi: ind.rsi14,
