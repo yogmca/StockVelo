@@ -475,7 +475,7 @@ export default function StrategyTab({
             vetoCounts[r] = (vetoCounts[r] || 0) + 1;
           });
           const topVetoes = Object.entries(vetoCounts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => k + " (" + v + "x)").join("; ") || "None";
-          const recentFills = execAiLogs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 12).map((x) => "[" + x.time + "] " + x.message).join("\n") || "No fills recorded yet";
+          const recentFills = (execAiLogs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 12).map((x) => "[" + x.time + "] " + x.message).join("\n") || "") + "\nOpen Positions: " + ((openPositions || []).map((p) => p.symbol + " " + (p.netQty > 0 ? "LONG" : "SHORT") + " " + Math.abs(p.netQty) + " @ ₹" + Number(p.avgPrice || 0).toFixed(2)).join(", ") || "None");
           const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
           const prompt = "You are an algorithmic trading strategy auditor. Analyze these live trading logs and suggest 3 concrete code or strategy logic improvements (NOT UI parameter changes):\nBrain Stats: " + brainStats + "\nTop Non-UI Missed Setups / LLM Vetoes: " + topVetoes + "\nRecent Fills:\n" + recentFills;
           const bResp = await fetch(API_BASE + "/api/ai/strategy-audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brainStats, topVetoes, recentFills }) });
