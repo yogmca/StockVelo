@@ -529,7 +529,7 @@ export default function StrategyTab({
                 h('strong', { style: { color: '#0f172a' } }, `AI Strategy Brain — Live Log Auditor & Improvement Advisor (${detectedProvider})`),
                 h('button', { onClick: runAiSelfAudit, disabled: isAuditing, style: { padding: '4px 10px', fontSize: 12, fontWeight: 600, background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' } }, isAuditing ? 'Analyzing Logs...' : 'Re-Run AI Log Audit')
               ),
-              h('pre', { style: { whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0, lineHeight: 1.5, color: '#1e293b' } }, aiAuditReport || 'Click "Re-Run AI Log Audit" to scan executed trades and non-UI missed setups.')
+              (() => { let hist = []; try { hist = JSON.parse(localStorage.getItem("stockvelo_ai_improviser_history_v1") || "[]"); } catch {} if (hist.length === 0) return h('pre', { style: { whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0, lineHeight: 1.5, color: '#1e293b' } }, aiAuditReport || 'Click "Re-Run AI Log Audit" to scan executed trades and non-UI missed setups.'); return h('div', { style: { maxHeight: 240, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 } }, hist.map((item) => h('div', { key: item.id, style: { padding: 8, background: '#fff', border: '1px solid #cbd5e1', borderRadius: 4 } }, h('div', { style: { fontWeight: 700, color: '#0369a1', marginBottom: 4 } }, "[" + item.time + " · " + item.provider + "]"), h('pre', { style: { whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0, lineHeight: 1.45, color: '#1e293b' } }, item.text)))); })()
             )
           : h('div', { style: { maxHeight: 240, overflowY: 'auto', fontSize: 12 } },
               activeList.length === 0

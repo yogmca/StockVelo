@@ -1074,6 +1074,36 @@ let reservedOpenCount = openPositions.length;
     cooldownUntilRef.current = {};
   }, [algoConfig.maxOpenPositions, algoConfig.minNseScore, algoConfig.minMcxScore, algoConfig.maxNseTrendPct, algoConfig.maxMcxTrendPct, algoConfig.parallelWorkers, algoConfig.maxCapitalPerStock, algoConfig.maxTotalCapital, algoConfig.stopLossPct, algoConfig.takeProfitPct, algoConfig.atrMultiplier, algoEnabled]);
 
+  useEffect(() => {
+    if (!algoEnabled) return;
+    const scanLogsForImprovisations = async () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem("stockvelo_ai_audit_logs_v1") || "[]");
+        const missed = saved.filter((x) => x.category === "MISSED" || x.category === "BOTH");
+        const execs = saved.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH");
+        const vetoCounts = {};
+        missed.forEach((m) => { const r = String(m.message || "").split("—")[1]?.trim() || "Veto"; vetoCounts[r] = (vetoCounts[r] || 0) + 1; });
+        const topVetoes = Object.entries(vetoCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => k + " (" + v + "x)").join("; ") || "None";
+        const posSummary = (openPositions || []).map((p) => p.symbol + " " + (p.netQty > 0 ? "LONG" : "SHORT") + " " + Math.abs(p.netQty) + " @ ₹" + Number(p.avgPrice || 0).toFixed(2)).join(", ") || "None";
+        const recentFills = (execs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 8).map((x) => "[" + x.time + "] " + x.message).join("\n") || "None") + "\nOpen Positions: " + posSummary;
+        const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
+        const r = await fetch(API_BASE + "/api/ai/strategy-audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brainStats, topVetoes, recentFills }) });
+        const d = await r.json();
+        const txt = d?.answer || d?.reply || d?.response;
+        if (txt) {
+          const prov = d.source || "AI Auditor";
+          const hKey = "stockvelo_ai_improviser_history_v1";
+          const prevH = JSON.parse(localStorage.getItem(hKey) || "[]");
+          if (!prevH[0] || prevH[0].text !== txt) {
+            localStorage.setItem(hKey, JSON.stringify([{ id: Date.now(), time: new Date().toLocaleTimeString(), provider: prov, text: txt }, ...prevH].slice(0, 30)));
+          }
+        }
+      } catch {}
+    };
+    const iv = setInterval(scanLogsForImprovisations, 120000);
+    return () => clearInterval(iv);
+  }, [algoEnabled, openPositions, aiBrain]);
+
   
   useEffect(() => {
     const enforceMcxOnlyWindow = () => {
