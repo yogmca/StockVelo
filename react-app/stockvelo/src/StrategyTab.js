@@ -478,11 +478,11 @@ export default function StrategyTab({
           const recentFills = execAiLogs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 12).map((x) => "[" + x.time + "] " + x.message).join("\n") || "No fills recorded yet";
           const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
           const prompt = "You are an algorithmic trading strategy auditor. Analyze these live trading logs and suggest 3 concrete code or strategy logic improvements (NOT UI parameter changes):\nBrain Stats: " + brainStats + "\nTop Non-UI Missed Setups / LLM Vetoes: " + topVetoes + "\nRecent Fills:\n" + recentFills;
-          const bResp = await fetch((typeof apiBase !== "undefined" && apiBase ? apiBase : "http://localhost:3001") + "/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: prompt }) });
+          const bResp = await fetch(API_BASE + "/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: prompt }) });
           const bData = await bResp.json();
           const replyText = bData?.answer || bData?.reply || bData?.response || bData?.text;
           if (replyText) {
-            const prov = bData.provider || detectedProvider || "Ollama qwen2.5:7b";
+            const prov = (bData.source || bData.provider) || detectedProvider || "Ollama qwen2.5:7b";
             setAuditProvider(prov);
             const stamped = "[" + new Date().toLocaleTimeString() + " · " + prov + "]\n" + replyText;
             setAiAuditReport(stamped);
