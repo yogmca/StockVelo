@@ -478,20 +478,10 @@ export default function StrategyTab({
           const recentFills = execAiLogs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 12).map((x) => "[" + x.time + "] " + x.message).join("\n") || "No fills recorded yet";
           const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
           const prompt = "You are an algorithmic trading strategy auditor. Analyze these live trading logs and suggest 3 concrete code or strategy logic improvements (NOT UI parameter changes):\nBrain Stats: " + brainStats + "\nTop Non-UI Missed Setups / LLM Vetoes: " + topVetoes + "\nRecent Fills:\n" + recentFills;
-          const resp = await fetch("http://127.0.0", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ model: "qwen2.5:7b", temperature: 0.2, messages: [{ role: "system", content: "Give 3 concise, actionable bullet points diagnosing missed setups, LLM veto patterns, and exact strategy logic improvements." }, { role: "user", content: prompt }] })
-          });
-          const data = await resp.json();
-          const text = data?.choices?.[0]?.message?.content;
-          if (text) { setAuditProvider(data?.model || "Ollama qwen2.5:7b"); setAiAuditReport(text); } else { throw new Error("Empty"); }
+          const bResp = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: prompt }) });
+          const bData = await bResp.json();
+          if (bData?.reply) { setAuditProvider(bData.provider || detectedProvider || "Ollama qwen2.5:7b"); setAiAuditReport(bData.reply); setIsAuditing(false); return; }
         } catch (err) {
-          try {
-            const bResp = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: prompt }) });
-            const bData = await bResp.json();
-            if (bData?.reply) { setAuditProvider(bData.provider || "Cloud LLM (Groq/Gemini)"); setAiAuditReport(bData.reply); setIsAuditing(false); return; }
-          } catch {}
           setAuditProvider("Deterministic Engine");
           const vetoCounts = {};
           missedLogs.forEach((m) => { const r = String(m.message || "").split("—")[1]?.trim() || "Veto"; vetoCounts[r] = (vetoCounts[r] || 0) + 1; });
