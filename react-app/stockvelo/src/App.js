@@ -516,7 +516,7 @@ headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade), maxTotalCapital: Number(algoConfig.maxTotalCapital), maxOpenPositions: Number(algoConfig.maxOpenPositions) }),
 });
 const data = await res.json();
-if (data.success) { setOrders((prev) => [data.order, ...prev]); if (isAuto) appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2), "INFO"); return true; }
+if (data.success) { setOrders((prev) => [data.order, ...prev]); appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2), side); return true; }
 if (isAuto) appendAlgoLog('Rejected ' + side + ' ' + inst.symbol + ': ' + data.message, 'ERROR');
 else alert('Order Rejected: ' + data.message);
 return false;
