@@ -1085,7 +1085,8 @@ let reservedOpenCount = openPositions.length;
         missed.forEach((m) => { const r = String(m.message || "").split("—")[1]?.trim() || "Veto"; vetoCounts[r] = (vetoCounts[r] || 0) + 1; });
         const topVetoes = Object.entries(vetoCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => k + " (" + v + "x)").join("; ") || "None";
         const posSummary = (openPositions || []).map((p) => p.symbol + " " + (p.netQty > 0 ? "LONG" : "SHORT") + " " + Math.abs(p.netQty) + " @ ₹" + Number(p.avgPrice || 0).toFixed(2)).join(", ") || "None";
-        const recentFills = (execs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 8).map((x) => "[" + x.time + "] " + x.message).join("\n") || "None") + "\nOpen Positions: " + posSummary;
+        const liveCounts = {}; (algoLogs || []).forEach((l) => { const m = String(l.message || ""); const k = m.includes("trade score reject") ? "Score < Min" : m.includes("no strategy signal") ? "No Signal" : m.includes("daily max trend exhausted") ? "Max Trend Exhausted" : m.includes("AI Signal Reject:") ? ("LLM Veto: " + (m.split("—")[1]?.trim() || "Other")) : m.includes("AI Signal Confirm:") ? "LLM Confirm" : null; if (k) liveCounts[k] = (liveCounts[k] || 0) + 1; }); const activeLogSummary = Object.entries(liveCounts).sort((a,b) => b[1]-a[1]).map(([k,v]) => k + " (" + v + "x)").join(", ") || "None";
+        const recentFills = "Active Stream (" + (algoLogs || []).length + " ticks): " + activeLogSummary + "\n" + (execs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 8).map((x) => "[" + x.time + "] " + x.message).join("\n") || "None") + "\nOpen Positions: " + posSummary;
         const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
         const r = await fetch(API_BASE + "/api/ai/strategy-audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brainStats, topVetoes, recentFills }) });
         const d = await r.json();
@@ -1102,7 +1103,7 @@ let reservedOpenCount = openPositions.length;
     };
     const iv = setInterval(scanLogsForImprovisations, 120000);
     return () => clearInterval(iv);
-  }, [algoEnabled, openPositions, aiBrain]);
+  }, [algoEnabled, openPositions, aiBrain, algoLogs]);
 
   
   useEffect(() => {
