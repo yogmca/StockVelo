@@ -1067,7 +1067,13 @@ let reservedOpenCount = openPositions.length;
   await Promise.all(workers);
   isRunningCycleRef.current = false;
     })();
-}, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
+  }, [algoEnabled, strategyType, algoConfig, liveTicks, openPositions, totalUnrealizedPnL, instrumentByToken, executeOrder, appendAlgoLog, squareOffAll]);
+
+  useEffect(() => {
+    if (!algoEnabled) return;
+    cooldownUntilRef.current = {};
+    lastLogTimeByTokenRef.current = {};
+  }, [algoConfig.maxOpenPositions, algoConfig.minNseScore, algoConfig.minMcxScore, algoConfig.maxNseTrendPct, algoConfig.maxMcxTrendPct, algoConfig.parallelWorkers, algoConfig.maxCapitalPerStock, algoConfig.maxTotalCapital, algoConfig.stopLossPct, algoConfig.takeProfitPct, algoConfig.atrMultiplier, algoEnabled]);
 
   
   useEffect(() => {
