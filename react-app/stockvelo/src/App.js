@@ -871,7 +871,24 @@ let reservedOpenCount = openPositions.length;
       if (!pos && !_isMcxInst && (_preMins < 555 || _preMins >= 914)) { return; }
       if (!pos && _isMcxInst && (_preMins < 930 || _preMins >= 1394)) { return; }
       const _minRequiredScore = String(inst?.exchange || "").toUpperCase() === "MCX" ? Number(algoConfig.minMcxScore ?? 42) : Number(algoConfig.minNseScore ?? 50);
-      if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){cooldownUntilRef.current[token]=now+60000;logSkip(token,inst.symbol,"daily max trend exhausted ("+Number(tick?.pctChange||0).toFixed(2)+"%)");return;}
+      if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){
+        cooldownUntilRef.current[token]=now+60000;
+        const pct = Number(tick?.pctChange || 0);
+        const ltpVal = Number(tick?.ltp || 0);
+        const vwapVal = Number(ind?.vwap || 0);
+        const biasTag = pct > 0 ? (ltpVal > vwapVal ? "SURGE LONG WATCH (Above VWAP)" : "EXTREME SPIKE PULLBACK WATCH") : (ltpVal < vwapVal ? "CRASH SHORT WATCH (Below VWAP)" : "OVERSOLD BOUNCE WATCH");
+        try {
+          const key = "stockvelo_ai_audit_logs_v1";
+          const existing = JSON.parse(localStorage.getItem(key) || "[]");
+          const recentSame = existing.find((x) => x.category === "EXTREME" && x.symbol === inst.symbol && (now - Number(x.ts || 0)) < 300000);
+          if (!recentSame) {
+            const extEntry = { id: String(now) + "_" + inst.symbol, time: new Date().toLocaleTimeString(), ts: now, type: pct > 0 ? "BUY" : "SELL", category: "EXTREME", symbol: inst.symbol, message: "EXTREME MOVER: " + inst.symbol + " (" + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% | LTP ₹" + ltpVal.toFixed(2) + " | VWAP ₹" + vwapVal.toFixed(2) + ") -> " + biasTag };
+            localStorage.setItem(key, JSON.stringify([extEntry, ...existing].slice(0, 500)));
+          }
+        } catch {}
+        logSkip(token,inst.symbol,"daily max trend exhausted ("+pct.toFixed(2)+"%)");
+        return;
+      }
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
     const signal = evaluateStrategySignal({ strategyType: strategyType === "AI_AUTO_ADAPTIVE" ? "VWAP_PULLBACK" : strategyType, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
