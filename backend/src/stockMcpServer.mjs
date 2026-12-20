@@ -1340,6 +1340,32 @@ res.status(500).json({ success: false, message: err.message });
     }
   });
 
+  app.get('/api/ai/nse-disclosures', async (req, res) => {
+    try {
+      const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
+      const hdrs = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json", "Referer": "https://nseindia.com" };
+      let cookie = "";
+      try { const home = await axios.get("https://nseindia.com", { headers: hdrs, timeout: 6000 }); const sc = home.headers["set-cookie"]; if (Array.isArray(sc)) cookie = sc.map((x) => x.split(";")[0]).join("; "); } catch {}
+      const reqHdrs = cookie ? { ...hdrs, Cookie: cookie } : hdrs;
+      const [annRes, pitRes] = await Promise.allSettled([
+        axios.get("https://nseindia.com", { headers: reqHdrs, timeout: 8000 }),
+        axios.get("https://nseindia.com?", { headers: reqHdrs, timeout: 8000 })
+      ]);
+      const catalystRx = /(order|contract|award|win|results|financial|dividend|bonus|split|acquisition|merger|approval|usfda|buyback)/i;
+      const announcements = (annRes.status === "fulfilled" && Array.isArray(annRes.value?.data) ? annRes.value.data : [])
+        .filter((a) => (!symbolFilter || String(a.symbol || "").toUpperCase() === symbolFilter) && catalystRx.test(String(a.desc || "") + " " + String(a.attchmntText || "")))
+        .slice(0, 20)
+        .map((a) => ({ symbol: a.symbol, company: a.sm_name || a.symbol, subject: a.desc, summary: String(a.attchmntText || "").slice(0, 180), time: a.an_dt }));
+      const sddPit = (pitRes.status === "fulfilled" && Array.isArray(pitRes.value?.data?.data) ? pitRes.value.data.data : [])
+        .filter((p) => (!symbolFilter || String(p.symbol || "").toUpperCase() === symbolFilter) && /buy|acquisition/i.test(String(p.tdpTransactionType || "")))
+        .slice(0, 15)
+        .map((p) => ({ symbol: p.symbol, company: p.company, acquirer: p.acqName, category: p.personCategory, mode: p.acqMode, shares: p.secAcq, value: p.secVal, date: p.date }));
+      return res.json({ success: true, source: "NSE Official Public Filings & SDD/PIT", announcements, sddPit });
+    } catch (err) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
   app.post('/api/ai/delivery-percentage', async (req, res) => {
     try {
       const { symbol } = req.body || {};
