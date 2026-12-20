@@ -56,10 +56,10 @@ export default function AiChatTab({ apiBase, tradingMode, angelClientId }) {
   ];
 
   const quickPrompts = [
-    { label: 'Delivery Picks (>50%)', text: 'Scan NSE leaders across Banking, IT, Pharma, Auto, and Capital Goods with delivery percentage > 50%, strong FII/DII holding, and price above EMA20 & EMA50 for swing/delivery investing. Include entry zone, stop-loss, and target.' },
+    { label: '14-Day Delivery Picks', text: 'Scan top liquid NSE stocks across Banking, IT, Pharma, Auto, and Capital Goods for a 14-day (2-week) delivery holding period. EXCLUDE any stock with negative % change (red day) or falling 5-day trend. Filter strictly for positive % change (> +0.5%), delivery volume > 50%, strong FII/DII institutional holding, LTP > EMA20 > EMA50, and RSI(14) between 50 and 66. For each pick, give an Entry Zone, a -2.0% to -2.5% Stop-Loss, and a +4% to +7% 14-day Target.' },
     { label: 'High FII/DII Accumulation', text: 'Find top liquid NSE stocks with strong FII and DII institutional ownership, rising volume, and bullish EMA20 > EMA50 alignment for medium-term delivery.' },
     { label: 'Oversold Quality Rebounds', text: 'Scan quality large-cap NSE stocks with RSI(14) between 30 and 45, high delivery percentage, and institutional support for swing bounce setups.' },
-    { label: 'Sector Momentum Leaders', text: 'Which NSE sectors and top 5 stocks are outperforming NIFTY with strong ADX (>25) and institutional turnover right now?' }
+    { label: 'Sector Momentum Leaders', text: 'Which NSE sectors and top 5 stocks are trading in the GREEN (% change > +0.5%), outperforming NIFTY with strong ADX (>25) and institutional turnover? Exclude all negative/red stocks.' }
   ];
   return h('div', { style: { background: '#fff', border: '1px solid #ddd', borderRadius: 6, padding: 14 } },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
