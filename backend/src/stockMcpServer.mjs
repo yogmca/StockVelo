@@ -1344,7 +1344,7 @@ res.status(500).json({ success: false, message: err.message });
     try {
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
       const nseBase = "https://" + "www.nseindia.com";
-      const bseBase = "https://" + "https://bseindia.com";
+      const bseBase = "https://" + ["https://bseindia.com","BseIndiaAPI","api","AnnSubCategoryGetData","w"].join("/");
       const hdrs = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json", "Referer": nseBase + "/companies-listing/corporate-filings-announcements" };
       let cookie = "";
       try { const home = await axios.get(nseBase, { headers: hdrs, timeout: 6000 }); const sc = home.headers["set-cookie"]; if (Array.isArray(sc)) cookie = sc.map((x) => x.split(";")[0]).join("; "); } catch {}
