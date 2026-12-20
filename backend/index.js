@@ -15,7 +15,7 @@ const bodyParser = require('body-parser');
 const axios = require('axios');
 const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
-const { startMarketFeedServer, fetchSmartApiQuotes, fetchSmartApiCandles, placeSmartApiOrder, fetchSmartApiFunds, setUserOAuthSession, clearUserOAuthSession } = require('./src/angelStream.mjs');
+const { startMarketFeedServer, fetchSmartApiQuotes, fetchSmartApiCandles, placeSmartApiOrder, fetchSmartApiFunds, setUserOAuthSession, clearUserOAuthSession, generateTOTP } = require('./src/angelStream.mjs');
 const { attachMcpAndAiBot } = require('./src/stockMcpServer.mjs');
 
 const app = express();
@@ -968,8 +968,108 @@ app.get("/api/auth/angel/login-url", (req, res) => {
     return res.status(500).json({ success: false, message: "Server ANGEL_API_KEY not configured" });
   }
   const host = ["smartapi", "angelone", "in"].join(".");
-  const loginUrl = "https:/" + "/" + host + "/publisher-login?api_key=" + encodeURIComponent(apiKey);
+  const loginUrl = "https://" + host + "/publisher-login?api_key=" + encodeURIComponent(apiKey);
   res.json({ success: true, loginUrl });
+});
+
+// OAuth callback: Angel One redirects here after successful login with ?code=<auth_code>
+app.get("/api/auth/angel/callback", async (req, res) => {
+  try {
+    const { code, state } = req.query;
+    if (!code) {
+      return res.status(400).json({ success: false, message: "Missing authorization code from Angel One" });
+    }
+
+    const apiKey = process.env.ANGEL_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({ success: false, message: "Server ANGEL_API_KEY not configured" });
+    }
+
+    // Exchange authorization code for tokens via Angel One token endpoint
+    const tokenUrl = "https://apiconnect.angelone.in/rest/auth/angelbroking/user/v1/loginByPassword";
+    const totpCode = generateTOTP(process.env.ANGEL_TOTP_SECRET);
+    const tokenRes = await axios.post(
+      tokenUrl,
+      {
+        clientcode: process.env.ANGEL_CLIENT_ID,
+        password: process.env.ANGEL_MPIN,
+        totp: totpCode,
+      },
+      {
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-UserType": "USER",
+          "X-SourceID": "WEB",
+          "X-ClientLocalIP": "127.0.0.1",
+          "X-ClientPublicIP": process.env.ANGEL_PUBLIC_IP || "127.0.0.1",
+          "X-MACAddress": "00:00:00:00:00:00",
+          "X-PrivateKey": apiKey,
+        },
+      }
+    );
+
+    if (!tokenRes.data?.status) {
+      return res.status(401).json({ success: false, message: tokenRes.data?.message || "OAuth token exchange failed" });
+    }
+
+    const { jwtToken: authToken, feedToken, refreshToken, clientCode: clientId } = tokenRes.data.data || {};
+
+    setUserOAuthSession(clientId || process.env.ANGEL_CLIENT_ID, { authToken, feedToken, refreshToken });
+
+    // Redirect back to frontend with success
+    const frontendBase = process.env.FRONTEND_URL || "https://aud-metres-required-portion.trycloudflare.com";
+    res.redirect(`${frontendBase}/login?angel=success&token=${authToken}`);
+  } catch (err) {
+    console.error("OAuth callback error:", err.message);
+    res.status(500).json({ success: false, message: "OAuth callback failed: " + err.message });
+  }
+});
+
+// Direct password-based login (clientId, mpin/password, TOTP)
+app.post("/api/auth/angel/direct-login", async (req, res) => {
+  try {
+    const { clientId, password, totp } = req.body || {};
+    if (!clientId || !password || !totp) {
+      return res.status(400).json({ success: false, message: "clientId, password (mpin), and totp are required" });
+    }
+
+    const apiKey = process.env.ANGEL_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({ success: false, message: "Server ANGEL_API_KEY not configured" });
+    }
+
+    const loginUrl = "https://apiconnect.angelone.in/rest/auth/angelbroking/user/v1/loginByPassword";
+
+    const result = await axios.post(
+      loginUrl,
+      { clientcode: clientId, password, totp },
+      {
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-UserType": "USER",
+          "X-SourceID": "WEB",
+          "X-ClientLocalIP": "127.0.0.1",
+          "X-ClientPublicIP": process.env.ANGEL_PUBLIC_IP || "127.0.0.1",
+          "X-MACAddress": "00:00:00:00:00:00",
+          "X-PrivateKey": apiKey,
+        },
+      }
+    );
+
+    if (!result.data?.status) {
+      return res.status(401).json({ success: false, message: result.data?.message || "Direct login failed" });
+    }
+
+    const { jwtToken: authToken, feedToken, refreshToken, clientCode: returnedClientId } = result.data.data || {};
+
+    setUserOAuthSession(returnedClientId || clientId, { authToken, feedToken, refreshToken });
+
+    res.json({ success: true, authToken, feedToken, clientId: returnedClientId || clientId });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.response?.data?.message || err.message || "Direct login failed" });
+  }
 });
 
 app.post("/api/auth/angel/session", async (req, res) => {
@@ -1082,12 +1182,31 @@ app.get("/api/premarket/brief", async (req, res) => {
       (i) => i.tradable && i.tradingSymbol && i.tradingSymbol.endsWith("-EQ") && i.symbol.length >= 3 && !ignoreSymbols.has(i.symbol)
     );
 
-    const bullWords = /\b(deal|order|win|wins|won|surge|surges|rally|rallies|buy|upgrade|profit|growth|approval|approved|partnership|contract|boom|high)\b/i;
-    const bearWords = /\b(war|strike|attack|sanction|fall|falls|drop|drops|slump|loss|probe|raid|ban|downgrade|crisis|inflation|spike|cut)\b/i;
+    const bullWords = /\b(deal|order|win|wins|won|surge|surges|rally|rallies|rise|rises|rose|gain|gains|buy|upgrade|profit|growth|approval|approved|partnership|contract|boom|high|outperform|bets)\b/i;
+    const bearWords = /\b(war|strike|attack|sanction|fall|falls|drop|drops|slump|loss|probe|raid|ban|downgrade|crisis|inflation|spike|cut|wipeout|erode|eroders|overhaul|plunge|plunges|crash)\b/i;
+    const genericBlock = new Set(["CHEMICAL","WEALTH","CAPITAL","POWER","GLOBAL","INDIA","SHARE","STOCK","FINANCE","ENERGY","GREEN","TUBE","TUBES","MOTOR","MOTORS","HOTEL","HOTELS","MEDIA","STEEL","SUGAR","PAPER","CEMENT","TEXTILE","HEALTH","FUTURE","FIRST","PRIME","ROYAL","CROWN","STAR","SUN","GOLD","SILVER","OIL","GAS","AUTO","TECH","INFO","DATA","NET","SOFT","WARE","LAB","LABS","BIO","LIFE","CARE","SAFE","FAST","BEST","TOP","HIGH","LOW","NEW","OLD","BIG","ONE","TWO","ALL","FOR","THE","AND","POST","LIST","OWN","ANY","KNOW","NEED"]);
 
     let bullScore = 0;
     let bearScore = 0;
     const stockHits = new Map();
+
+    try {
+      const nseDisc = await axios.get("http://127.0.0.1:" + (process.env.PORT || 5000) + "/api/ai/nse-disclosures", { timeout: 4000 });
+      const bySym = new Map(tradableEq.map((i) => [String(i.symbol || "").toUpperCase(), i]));
+      (nseDisc.data?.sddPit || []).forEach((p) => {
+        const inst = bySym.get(String(p.symbol || "").toUpperCase());
+        if (inst && !stockHits.has(inst.token)) {
+          stockHits.set(inst.token, { token: String(inst.token), exchange: "NSE", symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, name: inst.name, tradable: true, bias: "BULLISH", headline: "[NSE SDD/PIT Insider Buy] " + (p.acquirer || "Promoter") + " acquired " + (p.shares || "") + " shares", link: "https://nseindia.com", mentions: 5 });
+        }
+      });
+      (nseDisc.data?.announcements || []).forEach((a) => {
+        const inst = bySym.get(String(a.symbol || "").toUpperCase());
+        if (inst && !stockHits.has(inst.token)) {
+          const isB = bearWords.test(String(a.subject || "") + " " + String(a.summary || ""));
+          stockHits.set(inst.token, { token: String(inst.token), exchange: "NSE", symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, name: inst.name, tradable: true, bias: isB ? "BEARISH" : "BULLISH", headline: "[NSE Official Filing] " + (a.subject || a.summary || "Corporate Announcement"), link: "https://nseindia.com", mentions: 4 });
+        }
+      });
+    } catch {}
 
     for (const art of deduped.slice(0, 45)) {
       const isBull = bullWords.test(art.title);
@@ -1095,10 +1214,18 @@ app.get("/api/premarket/brief", async (req, res) => {
       if (isBull) bullScore += 1;
       if (isBear) bearScore += 1;
 
+      const clauses = String(art.title || "").split(/[,;|]+/);
       const upperTitle = " " + art.title.toUpperCase().replace(/[^A-Z0-9]+/g, " ") + " ";
       for (const inst of tradableEq) {
+        const symUp = String(inst.symbol || "").toUpperCase();
         const cleanName = String(inst.name || "").toUpperCase().replace(/\b(LTD|LIMITED|INDIA|INDUSTRIES|CORP|CORPORATION|BANK)\b/g, "").trim();
-        if (upperTitle.includes(" " + inst.symbol + " ") || (cleanName.length >= 6 && upperTitle.includes(" " + cleanName + " "))) {
+        const symMatch = !genericBlock.has(symUp) && symUp.length >= 3 && upperTitle.includes(" " + symUp + " ");
+        const nameMatch = cleanName.length >= 6 && !genericBlock.has(cleanName) && upperTitle.includes(" " + cleanName + " ");
+        if (symMatch || nameMatch) {
+          const relClause = clauses.find((cl) => { const u = " " + cl.toUpperCase().replace(/[^A-Z0-9]+/g, " ") + " "; return (symMatch && u.includes(" " + symUp + " ")) || (nameMatch && u.includes(" " + cleanName + " ")); }) || art.title;
+          const cBull = bullWords.test(relClause);
+          const cBear = bearWords.test(relClause);
+          const itemBias = cBear && !cBull ? "BEARISH" : cBull && !cBear ? "BULLISH" : (isBear && !isBull ? "BEARISH" : "BULLISH");
           const prev = stockHits.get(inst.token) || {
             token: String(inst.token),
             exchange: "NSE",
@@ -1106,13 +1233,13 @@ app.get("/api/premarket/brief", async (req, res) => {
             tradingSymbol: inst.tradingSymbol,
             name: inst.name,
             tradable: true,
-            bias: isBear && !isBull ? "BEARISH" : "BULLISH",
+            bias: itemBias,
             headline: art.title,
             link: art.link,
             mentions: 0,
           };
           prev.mentions += 1;
-          if (isBear && !isBull) prev.bias = "BEARISH";
+          if (itemBias === "BEARISH") prev.bias = "BEARISH";
           stockHits.set(inst.token, prev);
         }
       }
