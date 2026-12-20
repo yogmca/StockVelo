@@ -55,6 +55,12 @@ export default function AiChatTab({ apiBase, tradingMode, angelClientId }) {
     'Show my portfolio',
   ];
 
+  const quickPrompts = [
+    { label: 'Delivery Picks (>50%)', text: 'Scan NSE leaders across Banking, IT, Pharma, Auto, and Capital Goods with delivery percentage > 50%, strong FII/DII holding, and price above EMA20 & EMA50 for swing/delivery investing. Include entry zone, stop-loss, and target.' },
+    { label: 'High FII/DII Accumulation', text: 'Find top liquid NSE stocks with strong FII and DII institutional ownership, rising volume, and bullish EMA20 > EMA50 alignment for medium-term delivery.' },
+    { label: 'Oversold Quality Rebounds', text: 'Scan quality large-cap NSE stocks with RSI(14) between 30 and 45, high delivery percentage, and institutional support for swing bounce setups.' },
+    { label: 'Sector Momentum Leaders', text: 'Which NSE sectors and top 5 stocks are outperforming NIFTY with strong ADX (>25) and institutional turnover right now?' }
+  ];
   return h('div', { style: { background: '#fff', border: '1px solid #ddd', borderRadius: 6, padding: 14 } },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
       h('h3', { style: { margin: 0 } }, 'StockVelo AI Market Assistant (MCP Powered)'),
@@ -93,7 +99,8 @@ export default function AiChatTab({ apiBase, tradingMode, angelClientId }) {
         )
       )
     ),
-    h('form', {
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 } }, quickPrompts.map((qp) => h('button', { key: qp.label, type: 'button', onClick: () => setQuestion(qp.text), style: { padding: '4px 10px', fontSize: 11, fontWeight: 600, borderRadius: 14, border: '1px solid #cbd5e1', background: '#f1f5f9', color: '#0f172a', cursor: 'pointer' } }, qp.label))),
+      h('form', {
       onSubmit: (e) => { e.preventDefault(); sendQuestion(); },
       style: { display: 'flex', gap: 8 },
     },
