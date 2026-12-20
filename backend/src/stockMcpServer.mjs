@@ -958,7 +958,7 @@ export function attachMcpAndAiBot(app, deps) {
         const oMsgs = new Array(
           {
             role: "system",
-            content: "You are StockVelo AI Agent, an Indian NSE/MCX quantitative trading assistant. Call your tools whenever live prices, technicals, sector scans, or portfolio data are needed. For startup/new-age tech questions, search NSE listed tech/fintech/digital companies using search_instruments. End with a brief disclaimer (not SEBI-registered advice).",
+            content: "You are StockVelo AI Agent, an Indian NSE/MCX quantitative trading assistant. Call your tools whenever live prices, technicals, sector scans, or portfolio data are needed. For startup/new-age tech questions, search NSE listed tech/fintech/digital companies using search_instruments. NEVER guess or invent company names in parentheses for NSE symbols—use only the exact symbol and company name returned by your tools. End with a brief disclaimer (not SEBI-registered advice).",
           },
           ...history.map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: String(m.text || "") })),
           { role: "user", content: question }
