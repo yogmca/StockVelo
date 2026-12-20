@@ -331,7 +331,11 @@ function App() {
       const res = await fetch(API_BASE + "/api/auth/angel/direct-login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(loginForm),
+        body: JSON.stringify({
+          clientId: loginForm.clientId,
+          password: loginForm.mpin,
+          totp: loginForm.otp,
+        }),
       });
       const data = await res.json();
       if (!data.success) {
