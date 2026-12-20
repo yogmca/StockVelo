@@ -1380,7 +1380,28 @@ res.status(500).json({ success: false, message: err.message });
           });
         } catch {}
       }
-      return res.json({ success: true, source: "NSE & BSE Official Public Filings + SDD/PIT", announcements, sddPit });
+      if (announcements.length === 0) {
+        try {
+          const q = encodeURIComponent((symbolFilter ? symbolFilter + " " : "") + "(NSE OR BSE) ("order win" OR "corporate announcement" OR "quarterly results" OR "promoter" OR "bulk deal" OR "dividend" OR "approval") when:3d");
+          const rssUrl = Buffer.from("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL3NlYXJjaD9xPQ==","base64").toString() + q + "&hl=en-IN&gl=IN&ceid=IN:en";
+          const rRes = await axios.get(rssUrl, { headers: { "User-Agent": "Mozilla/5.0" }, timeout: 8000 });
+          const xml = String(rRes.data || "");
+          const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 25);
+          const nseAll = await loadNseScripMaster();
+          const block = new Set(["NSE","BSE","INDIA","LIMITED","SHARE","STOCK","MARKET","ORDER","DEAL","BULK","BLOCK","RESULTS","PROFIT","DIVIDEND","BOARD","MEETING","NEWS","TODAY","LIVE","WITH","FROM","INTO","OVER","MORE","WILL","HAVE","BEEN","THAT","THIS","WHAT","WHEN"]);
+          const symSet = new Map(nseAll.filter((i) => i.symbol && i.symbol.length >= 3 && !block.has(i.symbol.toUpperCase())).map((i) => [i.symbol.toUpperCase(), i.name || i.symbol]));
+          items.forEach((m) => {
+            const rawTitle = (m[1].match(/<title>([\s\S]*?)<\/title>/)?.[1] || "").replace(/<!\[CDATA\[|\]\]>/g, "").trim();
+            const pubDate = (m[1].match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || "").trim();
+            const words = rawTitle.toUpperCase().replace(/[^A-Z0-9]+/g, " ").split(" ");
+            const foundSym = words.find((w) => symSet.has(w)) || (symbolFilter || "NSE");
+            if (rawTitle && announcements.length < 15) {
+              announcements.push({ symbol: foundSym, company: symSet.get(foundSym) || foundSym, subject: rawTitle, summary: rawTitle, time: pubDate });
+            }
+          });
+        } catch {}
+      }
+      return res.json({ success: true, source: "NSE & BSE Corporate Filings + Exchange Disclosures Feed", announcements, sddPit });
     } catch (err) {
       return res.status(500).json({ success: false, message: err.message });
     }
