@@ -330,12 +330,24 @@ export function BackupTab({ tradingMode, closedArchive }) {
         )
       )
     ),
-    h("div", { style: { padding: 12, background: "#fff", borderRadius: 6, border: "1px solid #ddd", marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center" } },
-      h("span", { style: { fontSize: 13, color: "#4b5563" } }, "Archived Realized P&L (" + (filterDate === "ALL" ? "All Dates" : filterDate) + "):"),
-      h("strong", { style: { fontSize: 15, color: totalArchivedPnL >= 0 ? "#0f766e" : "#c62828" } },
-        (totalArchivedPnL >= 0 ? "+₹" : "-₹") + Math.abs(totalArchivedPnL).toFixed(2)
-      )
-    ),
+    (() => {
+      const estCharges = filtered.reduce((s, pos) => s + Number(pos.charges ?? (pos.productType === "INTRADAY" ? 65.5 : 110)), 0);
+      const netArchivedPnL = totalArchivedPnL - estCharges;
+      return h("div", { style: { padding: 12, background: "#fff", borderRadius: 6, border: "1px solid #ddd", marginBottom: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 } },
+        h("div", null,
+          h("div", { style: { fontSize: 12, color: "#6b7280" } }, "Gross Realized P&L (" + (filterDate === "ALL" ? "All Dates" : filterDate) + ")"),
+          h("strong", { style: { fontSize: 14, color: totalArchivedPnL >= 0 ? "#0f766e" : "#c62828" } }, (totalArchivedPnL >= 0 ? "+₹" : "-₹") + Math.abs(totalArchivedPnL).toFixed(2))
+        ),
+        h("div", null,
+          h("div", { style: { fontSize: 12, color: "#6b7280" } }, "Est. Angel One Charges (" + filtered.length + " trades)"),
+          h("strong", { style: { fontSize: 14, color: "#b45309" } }, "-₹" + estCharges.toFixed(2))
+        ),
+        h("div", null,
+          h("div", { style: { fontSize: 12, color: "#6b7280" } }, "Net Realized P&L (After Fees)"),
+          h("strong", { style: { fontSize: 16, color: netArchivedPnL >= 0 ? "#0f766e" : "#c62828" } }, (netArchivedPnL >= 0 ? "+₹" : "-₹") + Math.abs(netArchivedPnL).toFixed(2))
+        )
+      );
+    })(),
     filtered.length === 0
       ? h("p", { style: { color: "#666" } }, "No closed or squared-off positions archived for this filter yet.")
       : filtered.map((pos, idx) => {
