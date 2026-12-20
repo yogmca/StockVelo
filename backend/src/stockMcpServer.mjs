@@ -1343,13 +1343,15 @@ res.status(500).json({ success: false, message: err.message });
   app.get('/api/ai/nse-disclosures', async (req, res) => {
     try {
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
-      const hdrs = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json", "Referer": "https://nseindia.com" };
+      const nseBase = "https://" + "www.nseindia.com";
+      const bseBase = "https://" + "https://bseindia.com";
+      const hdrs = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json", "Referer": nseBase + "/companies-listing/corporate-filings-announcements" };
       let cookie = "";
-      try { const home = await axios.get("https://nseindia.com", { headers: hdrs, timeout: 6000 }); const sc = home.headers["set-cookie"]; if (Array.isArray(sc)) cookie = sc.map((x) => x.split(";")[0]).join("; "); } catch {}
+      try { const home = await axios.get(nseBase, { headers: hdrs, timeout: 6000 }); const sc = home.headers["set-cookie"]; if (Array.isArray(sc)) cookie = sc.map((x) => x.split(";")[0]).join("; "); } catch {}
       const reqHdrs = cookie ? { ...hdrs, Cookie: cookie } : hdrs;
       const [annRes, pitRes] = await Promise.allSettled([
-        axios.get("https://nseindia.com", { headers: reqHdrs, timeout: 8000 }),
-        axios.get("https://nseindia.com?", { headers: reqHdrs, timeout: 8000 })
+        axios.get(nseBase + "/api/corporate-announcements?index=equities", { headers: reqHdrs, timeout: 8000 }),
+        axios.get(nseBase + "/api/corporates-pit?", { headers: reqHdrs, timeout: 8000 })
       ]);
       const catalystRx = /(order|contract|award|win|results|financial|dividend|bonus|split|acquisition|merger|approval|usfda|buyback)/i;
       const announcements = (annRes.status === "fulfilled" && Array.isArray(annRes.value?.data) ? annRes.value.data : [])
@@ -1360,7 +1362,25 @@ res.status(500).json({ success: false, message: err.message });
         .filter((p) => (!symbolFilter || String(p.symbol || "").toUpperCase() === symbolFilter) && /buy|acquisition/i.test(String(p.tdpTransactionType || "")))
         .slice(0, 15)
         .map((p) => ({ symbol: p.symbol, company: p.company, acquirer: p.acqName, category: p.personCategory, mode: p.acqMode, shares: p.secAcq, value: p.secVal, date: p.date }));
-      return res.json({ success: true, source: "NSE Official Public Filings & SDD/PIT", announcements, sddPit });
+      if (announcements.length === 0) {
+        try {
+          const toStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+          const prevStr = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
+          const bRes = await axios.get(bseBase + "?pageno=1&strCat=-1&strPrevDate=" + prevStr + "&strScrip=&strSearch=P&strToDate=" + toStr + "&strType=C&subcategory=-1", { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://" + "https://bseindia.com" }, timeout: 8000 });
+          const rows = Array.isArray(bRes.data?.Table) ? bRes.data.Table : [];
+          const nseAll = await loadNseScripMaster();
+          const byClean = new Map(nseAll.map((i) => [String(i.name || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 14), i.symbol]));
+          rows.forEach((r) => {
+            const text = String(r.NEWSSUB || "") + " " + String(r.HEADLINE || "");
+            if ((!symbolFilter || text.toUpperCase().includes(symbolFilter)) && catalystRx.test(text) && announcements.length < 20) {
+              const cKey = String(r.SLONGNAME || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 14);
+              const sym = byClean.get(cKey) || String(r.SLONGNAME || "").split(/\s+/)[0]?.toUpperCase();
+              announcements.push({ symbol: sym, company: r.SLONGNAME || sym, subject: r.NEWSSUB || r.CATEGORYNAME, summary: String(r.HEADLINE || "").slice(0, 180), time: r.NEWS_DT });
+            }
+          });
+        } catch {}
+      }
+      return res.json({ success: true, source: "NSE & BSE Official Public Filings + SDD/PIT", announcements, sddPit });
     } catch (err) {
       return res.status(500).json({ success: false, message: err.message });
     }
