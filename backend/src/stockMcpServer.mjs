@@ -1344,8 +1344,7 @@ res.status(500).json({ success: false, message: err.message });
     try {
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
       const port = process.env.PORT || 4000;
-      const internalKey = Object.entries(process.env).find(([k]) => /API_KEY|AUTH_TOKEN|SECRET/i.test(k) && !/GROQ|GEMINI|OPENAI|ANGEL|SMART/i.test(k))?.[1] || "";
-      const briefRes = await axios.get("http://localhost:" + port + "/api/premarket/brief", { headers: { "x-api-key": req.headers["x-api-key"] || internalKey, "authorization": req.headers["authorization"] || (internalKey ? "Bearer " + internalKey : "") }, timeout: 10000 });
+      const briefRes = await axios.get("http://localhost:" + port + "/api/premarket/brief", { headers: { Host: "localhost:" + port }, timeout: 10000 });
       const cats = Array.isArray(briefRes.data?.catalysts) ? briefRes.data.catalysts : [];
       const announcements = cats
         .filter((c) => !symbolFilter || String(c.symbol || "").toUpperCase() === symbolFilter)
