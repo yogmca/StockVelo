@@ -916,9 +916,9 @@ export function attachMcpAndAiBot(app, deps) {
         toolContext.marketOverview = await safeRunTool(tools.scan_market_sector, { sector: "ALL_NSE", limit: 6 });
       }
 
-                  // 1st Priority: Local Ollama (http://127.0.0.1:11434) when running on Mac
+                  // 1st Priority: Local Ollama (http://localhost:11434) when running on Mac
       const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
-      const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
+      const ollamaHost = process.env.OLLAMA_URL || "http://localhost:11434";
       try {
         await axios.get(ollamaHost + "/api/tags", { timeout: 1500 });
         const ollamaTools = new Array(
@@ -1182,7 +1182,7 @@ res.status(500).json({ success: false, message: err.message });
 
     // 1. Local Ollama (qwen2.5:7b)
     const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
-    const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
+    const ollamaHost = process.env.OLLAMA_URL || "http://localhost:11434";
     try {
       const oResp = await axios.post(
         ollamaHost + "/v1/chat/completions",
@@ -1248,7 +1248,7 @@ res.status(500).json({ success: false, message: err.message });
       const { brainStats, topVetoes, recentFills } = req.body || {};
       const auditPrompt = "You are StockVelo AI Strategy Auditor. Analyze these live NSE/MCX intraday execution logs and suggest 3 concrete code or strategy logic improvements (NOT UI threshold tweaks):\nStrategy Brain Memory: " + (brainStats || "N/A") + "\nTop Non-UI Missed Setups / LLM Vetoes: " + (topVetoes || "None") + "\nRecent Executed Fills:\n" + (recentFills || "None");
       const ollamaModel = process.env.OLLAMA_MODEL || "qwen2.5:7b";
-      const ollamaHost = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
+      const ollamaHost = process.env.OLLAMA_URL || "http://localhost:11434";
       try {
         const oResp = await axios.post(ollamaHost + "/v1/chat/completions", { model: ollamaModel, keep_alive: "30m", temperature: 0.2, messages: [{ role: "system", content: "You are auditing StockVelo (which ALREADY has live Angel One WebSocket ticks, EMA20/50, RSI14, ADX14, VWAP, order-book imbalance, ATR trailing stops, and LLM entry confirmation). NEVER suggest generic advice like adding real-time data or backtesting. Based ONLY on the Strategy Brain stats, Missed Setups/LLM vetoes, and Recent Fills provided, give 3 specific, concrete StockVelo strategy logic or scoring fixes (referencing exact symbols, veto reasons, or strategy regimes)." }, { role: "user", content: auditPrompt }] }, { headers: { "Content-Type": "application/json" }, timeout: 20000 });
         const txt = oResp.data?.choices?.at(0)?.message?.content;
@@ -1345,7 +1345,7 @@ res.status(500).json({ success: false, message: err.message });
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
       const port = process.env.PORT || 4000;
       const internalKey = Object.entries(process.env).find(([k]) => /API_KEY|AUTH_TOKEN|SECRET/i.test(k) && !/GROQ|GEMINI|OPENAI|ANGEL|SMART/i.test(k))?.[1] || "";
-      const briefRes = await axios.get("http://127.0.0.1:" + port + "/api/premarket/brief", { headers: { "x-api-key": req.headers["x-api-key"] || internalKey, "authorization": req.headers["authorization"] || (internalKey ? "Bearer " + internalKey : "") }, timeout: 10000 });
+      const briefRes = await axios.get("http://localhost:" + port + "/api/premarket/brief", { headers: { "x-api-key": req.headers["x-api-key"] || internalKey, "authorization": req.headers["authorization"] || (internalKey ? "Bearer " + internalKey : "") }, timeout: 10000 });
       const cats = Array.isArray(briefRes.data?.catalysts) ? briefRes.data.catalysts : [];
       const announcements = cats
         .filter((c) => !symbolFilter || String(c.symbol || "").toUpperCase() === symbolFilter)
