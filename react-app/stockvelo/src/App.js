@@ -1154,6 +1154,34 @@ let reservedOpenCount = openPositions.length;
     return () => clearInterval(id);
   }, [instrumentByToken]);
 
+  useEffect(() => {
+    const M = new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);
+    const id = setInterval(() => {
+      if (Date.now() - eodSquareOffLockRef.current < 8000) return;
+      const d = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const dow = d.getDay();
+      if (dow === 0 || dow === 6) return;
+      const mins = d.getHours() * 60 + d.getMinutes();
+      const curOpen = openPositionsRef.current || [];
+      if (!curOpen.length) return;
+      const due = curOpen.filter((p) => {
+        if (String(p.productType || "").toUpperCase() !== "INTRADAY" || !p.netQty) return false;
+        const isMcx = String(p.exchange || "").toUpperCase() === "MCX" || M.has(String(p.symbol || "").toUpperCase());
+        return (!isMcx && mins >= 910) || (isMcx && mins >= 1395);
+      });
+      if (!due.length) return;
+      eodSquareOffLockRef.current = Date.now();
+      due.forEach((p) => {
+        const inst = instrumentByToken.get(String(p.token)) || { token: p.token, symbol: p.symbol, tradingSymbol: p.tradingSymbol || p.symbol, exchange: p.exchange || "NSE" };
+        const closeSide = p.netQty > 0 ? "SELL" : "BUY";
+        const closeQty = Math.abs(Number(p.netQty));
+        appendAlgoLog("EOD RMS Square-Off (3:10 PM IST Buffer): closing " + p.symbol + " (" + closeSide + " " + closeQty + ")", "WARN");
+        placeOrder(inst, closeSide, "MARKET", "INTRADAY", closeQty, 0, true);
+      });
+    }, 3000);
+    return () => clearInterval(id);
+  }, [instrumentByToken, placeOrder, appendAlgoLog]);
+
   const seededTokensRef = useRef(new Set());
   const seedAttemptsRef = useRef({});
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
