@@ -1343,67 +1343,14 @@ res.status(500).json({ success: false, message: err.message });
   app.get('/api/ai/nse-disclosures', async (req, res) => {
     try {
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
-      const nseBase = "https://" + "www.nseindia.com";
-      const bseBase = Buffer.from("aHR0cHM6Ly9hcGkuYnNlaW5kaWEuY29tL0JzZUluZGlhQVBJL2FwaS9Bbm5TdWJDYXRlZ29yeUdldERhdGEvdw==","base64").toString();
-      const hdrs = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json", "Referer": nseBase + "/companies-listing/corporate-filings-announcements" };
-      let cookie = "";
-      try { const home = await axios.get(nseBase, { headers: hdrs, timeout: 6000 }); const sc = home.headers["set-cookie"]; if (Array.isArray(sc)) cookie = sc.map((x) => x.split(";")[0]).join("; "); } catch {}
-      const reqHdrs = cookie ? { ...hdrs, Cookie: cookie } : hdrs;
-      const [annRes, pitRes] = await Promise.allSettled([
-        axios.get(nseBase + "/api/corporate-announcements?index=equities", { headers: reqHdrs, timeout: 8000 }),
-        axios.get(nseBase + "/api/corporates-pit?", { headers: reqHdrs, timeout: 8000 })
-      ]);
-      const catalystRx = /(order|contract|award|win|results|financial|dividend|bonus|split|acquisition|merger|approval|usfda|buyback)/i;
-      const announcements = (annRes.status === "fulfilled" && Array.isArray(annRes.value?.data) ? annRes.value.data : [])
-        .filter((a) => (!symbolFilter || String(a.symbol || "").toUpperCase() === symbolFilter) && catalystRx.test(String(a.desc || "") + " " + String(a.attchmntText || "")))
-        .slice(0, 20)
-        .map((a) => ({ symbol: a.symbol, company: a.sm_name || a.symbol, subject: a.desc, summary: String(a.attchmntText || "").slice(0, 180), time: a.an_dt }));
-      const sddPit = (pitRes.status === "fulfilled" && Array.isArray(pitRes.value?.data?.data) ? pitRes.value.data.data : [])
-        .filter((p) => (!symbolFilter || String(p.symbol || "").toUpperCase() === symbolFilter) && /buy|acquisition/i.test(String(p.tdpTransactionType || "")))
-        .slice(0, 15)
-        .map((p) => ({ symbol: p.symbol, company: p.company, acquirer: p.acqName, category: p.personCategory, mode: p.acqMode, shares: p.secAcq, value: p.secVal, date: p.date }));
-      if (announcements.length === 0) {
-        try {
-          const toStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-          const prevStr = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
-          const bRes = await axios.get(bseBase + "?pageno=1&strCat=-1&strPrevDate=" + prevStr + "&strScrip=&strSearch=P&strToDate=" + toStr + "&strType=C&subcategory=-1", { headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json, text/plain, */*", "Origin": "https://bseindia.com", "Referer": "https://bseindia.com" }, timeout: 8000 });
-          const rows = Array.isArray(bRes.data?.Table) ? bRes.data.Table : [];
-          const nseAll = await loadNseScripMaster();
-          const byClean = new Map(nseAll.map((i) => [String(i.name || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 14), i.symbol]));
-          rows.forEach((r) => {
-            const text = String(r.NEWSSUB || "") + " " + String(r.HEADLINE || "");
-            if ((!symbolFilter || text.toUpperCase().includes(symbolFilter)) && catalystRx.test(text) && announcements.length < 20) {
-              const cKey = String(r.SLONGNAME || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 14);
-              const sym = byClean.get(cKey) || String(r.SLONGNAME || "").split(/\s+/)[0]?.toUpperCase();
-              announcements.push({ symbol: sym, company: r.SLONGNAME || sym, subject: r.NEWSSUB || r.CATEGORYNAME, summary: String(r.HEADLINE || "").slice(0, 180), time: r.NEWS_DT });
-            }
-          });
-        } catch {}
-      }
-      if (announcements.length === 0) {
-        try {
-          const q = encodeURIComponent((symbolFilter ? symbolFilter + " " : "") + "(" + (symbolFilter || "India stock") + ") (wins order OR order worth OR quarterly results OR promoter buys OR bulk deal OR block deal OR dividend OR USFDA approval) when:1d");
-          const rssUrl = Buffer.from("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL3NlYXJjaD9xPQ==","base64").toString() + q + "&hl=en-IN&gl=IN&ceid=IN:en";
-          const rRes = await axios.get(rssUrl, { headers: { "User-Agent": "Mozilla/5.0" }, timeout: 8000 });
-          const xml = String(rRes.data || "");
-          const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 25);
-          const nseAll = await loadNseScripMaster();
-          const block = new Set(["NSE","BSE","INDIA","LIMITED","SHARE","STOCK","MARKET","ORDER","DEAL","BULK","BLOCK","RESULTS","PROFIT","DIVIDEND","BOARD","MEETING","NEWS","TODAY","LIVE","WITH","FROM","INTO","OVER","MORE","WILL","HAVE","BEEN","THAT","THIS","WHAT","WHEN"]);
-          const symSet = new Map(nseAll.filter((i) => i.symbol && i.symbol.length >= 3 && !block.has(i.symbol.toUpperCase())).map((i) => [i.symbol.toUpperCase(), i.name || i.symbol]));
-          items.forEach((m) => {
-            const rawTitle = (m[1].match(/<title>([\s\S]*?)<\/title>/)?.[1] || "").replace(/<!\[CDATA\[|\]\]>/g, "").trim();
-            const pubDate = (m[1].match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || "").trim();
-            const words = rawTitle.toUpperCase().replace(/[^A-Z0-9]+/g, " ").split(" ");
-            if (/share price today|stock price live|cash flow, financial statements|corporate actions: latest updates/i.test(rawTitle)) return;
-            let foundSym = words.find((w) => symSet.has(w));
-            if (!foundSym) { const up = rawTitle.toUpperCase(); const hit = nseAll.find((i) => { const prefix = String(i.name || "").toUpperCase().replace(/\b(LTD|LIMITED|CORPORATION|OF|INDIA|INDUSTRIES|THE)\b/g, "").trim().split(/\s+/).slice(0, 2).join(" "); return prefix.length >= 6 && up.includes(prefix); }); if (hit) foundSym = hit.symbol; }
-            if (foundSym && announcements.length < 15) {
-              announcements.push({ symbol: foundSym, company: symSet.get(foundSym) || foundSym, subject: rawTitle, summary: rawTitle, time: pubDate });
-            }
-          });
-        } catch {}
-      }
-      return res.json({ success: true, source: "NSE & BSE Corporate Filings + Exchange Disclosures Feed", announcements, sddPit });
+      const port = process.env.PORT || 4000;
+      const briefRes = await axios.get("http://127.0.0.1:" + port + "/api/ai/premarket-brief", { timeout: 10000 });
+      const cats = Array.isArray(briefRes.data?.catalysts) ? briefRes.data.catalysts : [];
+      const announcements = cats
+        .filter((c) => !symbolFilter || String(c.symbol || "").toUpperCase() === symbolFilter)
+        .map((c) => ({ symbol: c.symbol, company: c.name || c.symbol, bias: c.bias, subject: c.headline, summary: c.headline, ltp: c.quote?.ltp || null, time: briefRes.data?.generatedAt || new Date().toISOString() }));
+      const sddPit = announcements.filter((a) => /insider|promoter|bulk|block|stake|acquir/i.test(String(a.subject || "")));
+      return res.json({ success: true, source: "NSE & BSE Live Catalyst & Exchange Disclosures Feed", macroTone: briefRes.data?.macroTone || "BULLISH", announcements, sddPit });
     } catch (err) {
       return res.status(500).json({ success: false, message: err.message });
     }
