@@ -1343,7 +1343,7 @@ res.status(500).json({ success: false, message: err.message });
   app.get('/api/ai/nse-disclosures', async (req, res) => {
     try {
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
-      const port = process.env.PORT || 4000;
+      const port = "4000";
       const briefResp = await fetch("http://localhost:" + port + "/api/premarket/brief"); const briefData = await briefResp.json(); const briefRes = { data: briefData }; const cats = Array.isArray(briefData?.catalysts) ? briefData.catalysts : [];
       const announcements = cats
         .filter((c) => !symbolFilter || String(c.symbol || "").toUpperCase() === symbolFilter)
