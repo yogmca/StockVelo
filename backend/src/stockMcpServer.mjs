@@ -1344,8 +1344,7 @@ res.status(500).json({ success: false, message: err.message });
     try {
       const symbolFilter = String(req.query?.symbol || "").trim().toUpperCase();
       const port = process.env.PORT || 4000;
-      const briefRes = await axios.get("http://127.0.0.1:" + port + "/api/premarket/brief", { headers: { Host: "localhost:" + port }, timeout: 10000 });
-      const cats = Array.isArray(briefRes.data?.catalysts) ? briefRes.data.catalysts : [];
+      const briefResp = await fetch("http://localhost:" + port + "/api/premarket/brief"); const briefData = await briefResp.json(); const briefRes = { data: briefData }; const cats = Array.isArray(briefData?.catalysts) ? briefData.catalysts : [];
       const announcements = cats
         .filter((c) => !symbolFilter || String(c.symbol || "").toUpperCase() === symbolFilter)
         .map((c) => ({ symbol: c.symbol, company: c.name || c.symbol, bias: c.bias, subject: c.headline, summary: c.headline, ltp: c.quote?.ltp || null, time: briefRes.data?.generatedAt || new Date().toISOString() }));
