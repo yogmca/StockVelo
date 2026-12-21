@@ -1382,7 +1382,7 @@ res.status(500).json({ success: false, message: err.message });
       }
       if (announcements.length === 0) {
         try {
-          const q = encodeURIComponent((symbolFilter ? symbolFilter + " " : "") + "(NSE OR BSE) (order win OR corporate announcement OR quarterly results OR promoter OR bulk deal OR dividend OR approval) when:3d");
+          const q = encodeURIComponent((symbolFilter ? symbolFilter + " " : "") + "(" + (symbolFilter || "India stock") + ") (wins order OR order worth OR quarterly results OR promoter buys OR bulk deal OR block deal OR dividend OR USFDA approval) when:1d");
           const rssUrl = Buffer.from("aHR0cHM6Ly9uZXdzLmdvb2dsZS5jb20vcnNzL3NlYXJjaD9xPQ==","base64").toString() + q + "&hl=en-IN&gl=IN&ceid=IN:en";
           const rRes = await axios.get(rssUrl, { headers: { "User-Agent": "Mozilla/5.0" }, timeout: 8000 });
           const xml = String(rRes.data || "");
