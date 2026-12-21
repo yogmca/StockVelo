@@ -1182,6 +1182,41 @@ let reservedOpenCount = openPositions.length;
     return () => clearInterval(id);
   }, [instrumentByToken, executeOrder, appendAlgoLog]);
 
+  const earlyMoverLoadedRef = useRef(new Set());
+  useEffect(() => {
+    const id = setInterval(() => {
+      const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const dow = ist.getDay();
+      if (dow === 0 || dow === 6) return;
+      const mins = ist.getHours() * 60 + ist.getMinutes();
+      if (mins < 555 || mins > 585) return;
+      const maxTrend = Number(algoConfig.maxDayTrendPct || 3.2);
+      const earlyHits = [];
+      Object.entries(liveTicks || {}).forEach(([tok, tk]) => {
+        if (earlyMoverLoadedRef.current.has(String(tok))) return;
+        const info = instrumentByToken.get(String(tok));
+        if (!info || String(info.exchange || "").toUpperCase() !== "NSE") return;
+        const ltp = Number(tk?.ltp || 0);
+        const open = Number(tk?.open || 0);
+        const vwap = Number(tk?.vwap || 0);
+        const pct = Number(tk?.pctChange || 0);
+        const imb = Number(tk?.buySellImbalance || 0);
+        if (ltp >= 40 && open > 0 && vwap > 0 && ltp > open && ltp > vwap && pct >= 0.8 && pct <= maxTrend && imb >= 10) {
+          earlyMoverLoadedRef.current.add(String(tok));
+          earlyHits.push({ token: String(tok), symbol: info.symbol, pct });
+        }
+      });
+      if (earlyHits.length > 0) {
+        setAlgoConfig((prev) => ({
+          ...prev,
+          selectedTokens: [...new Set([...(prev.selectedTokens || []).map(String), ...earlyHits.map((h) => h.token)])].slice(-45),
+        }));
+        appendAlgoLog("9:15 AM Early-Mover Watchlist Added: " + earlyHits.map((h) => h.symbol + " (+" + h.pct.toFixed(2) + "% > Open & VWAP)").join(", "), "BUY");
+      }
+    }, 5000);
+    return () => clearInterval(id);
+  }, [liveTicks, instrumentByToken, algoConfig.maxDayTrendPct, appendAlgoLog]);
+
   const seededTokensRef = useRef(new Set());
   const seedAttemptsRef = useRef({});
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
