@@ -1396,7 +1396,7 @@ res.status(500).json({ success: false, message: err.message });
             const words = rawTitle.toUpperCase().replace(/[^A-Z0-9]+/g, " ").split(" ");
             if (/share price today|stock price live|cash flow, financial statements|corporate actions: latest updates/i.test(rawTitle)) return;
             let foundSym = words.find((w) => symSet.has(w));
-            if (!foundSym) { const up = rawTitle.toUpperCase(); const hit = nseAll.find((i) => { const cn = String(i.name || "").toUpperCase().replace(/\b(LTD|LIMITED|CORPORATION|OF|INDIA)\b/g, "").trim(); return cn.length >= 7 && up.includes(cn); }); if (hit) foundSym = hit.symbol; }
+            if (!foundSym) { const up = rawTitle.toUpperCase(); const hit = nseAll.find((i) => { const prefix = String(i.name || "").toUpperCase().replace(/\b(LTD|LIMITED|CORPORATION|OF|INDIA|INDUSTRIES|THE)\b/g, "").trim().split(/\s+/).slice(0, 2).join(" "); return prefix.length >= 6 && up.includes(prefix); }); if (hit) foundSym = hit.symbol; }
             if (foundSym && announcements.length < 15) {
               announcements.push({ symbol: foundSym, company: symSet.get(foundSym) || foundSym, subject: rawTitle, summary: rawTitle, time: pubDate });
             }
