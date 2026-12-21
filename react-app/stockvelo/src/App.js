@@ -1176,11 +1176,11 @@ let reservedOpenCount = openPositions.length;
         const closeSide = p.netQty > 0 ? "SELL" : "BUY";
         const closeQty = Math.abs(Number(p.netQty));
         appendAlgoLog("EOD RMS Square-Off (3:10 PM IST Buffer): closing " + p.symbol + " (" + closeSide + " " + closeQty + ")", "WARN");
-        placeOrder(inst, closeSide, "MARKET", "INTRADAY", closeQty, 0, true);
+        executeOrder({ token: p.token, side: closeSide, quantity: closeQty, type: "MARKET", product: "INTRADAY", price: 0, isAuto: true, symbol: p.symbol, tradingSymbol: p.tradingSymbol || p.symbol, exchange: p.exchange || "NSE" });
       });
     }, 3000);
     return () => clearInterval(id);
-  }, [instrumentByToken, placeOrder, appendAlgoLog]);
+  }, [instrumentByToken, executeOrder, appendAlgoLog]);
 
   const seededTokensRef = useRef(new Set());
   const seedAttemptsRef = useRef({});
