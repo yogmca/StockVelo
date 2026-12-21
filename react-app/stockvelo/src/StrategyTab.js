@@ -462,12 +462,13 @@ export default function StrategyTab({
         });
         if (savedAudit.length > 0) { try { localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(savedAudit)); } catch {} }
       }
-      const liveExecFromLogs = (algoLogs || []).filter((l) => { const m = String(l.message || ""); return l.type === "BUY" || l.type === "SELL" || m.startsWith("EXECUTED ") || m.startsWith("AI Signal Confirm:") || m.includes("STOP-LOSS") || m.includes("TRAILING STOP") || m.includes("TAKE-PROFIT") || m.includes("Square Off"); }).map((l) => ({ ...l, category: "EXEC_AI" }));
+      const early915Logs = (algoLogs || []).filter((l) => String(l.message || "").includes("9:15 AM Early-Mover"));
+      const liveExecFromLogs = (algoLogs || []).filter((l) => { const m = String(l.message || ""); return !m.includes("9:15 AM Early-Mover") && (l.type === "BUY" || l.type === "SELL" || m.startsWith("EXECUTED ") || m.startsWith("AI Signal Confirm:") || m.includes("STOP-LOSS") || m.includes("TRAILING STOP") || m.includes("TAKE-PROFIT") || m.includes("Square Off")); }).map((l) => ({ ...l, category: "EXEC_AI" }));
       const seenIds = new Set();
       const execAiLogs = [...savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH"), ...liveExecFromLogs].filter((x) => { const k = x.time + "_" + x.message; if (seenIds.has(k)) return false; seenIds.add(k); return true; }); if (liveExecFromLogs.length > 0) { try { const mergedAll = [...execAiLogs, ...savedAudit.filter((x) => x.category === "MISSED")].slice(0, 500); if (mergedAll.length > savedAudit.length) localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(mergedAll)); } catch {} }
       const missedLogs = savedAudit.filter((x) => x.category === "MISSED" || x.category === "BOTH");
       const extremeLogs = savedAudit.filter((x) => x.category === "EXTREME");
-      const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? extremeLogs : algoLogs;
+      const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? extremeLogs : logTab === "EARLY_915" ? early915Logs : algoLogs;
       const latestAiLine = execAiLogs.find((x) => String(x.message || "").includes("Ollama ") || String(x.message || "").includes("Groq") || String(x.message || "").includes("Gemini"));
       const detectedProvider = latestAiLine ? (String(latestAiLine.message).match(/(Ollama\s+[^:|)]+|Groq|Gemini)/)?.[1]?.trim() || "Ollama qwen2.5:7b") : auditProvider;
       const runAiSelfAudit = async () => {
@@ -520,6 +521,7 @@ export default function StrategyTab({
             tabBtn('EXEC_AI', 'Bought & AI Decisions (' + execAiLogs.length + ')'),
             tabBtn('MISSED', 'Missed Setups & Issues (' + missedLogs.length + ')'),
             tabBtn('EXTREME', 'Extreme Movers (' + extremeLogs.length + ')'),
+            tabBtn('EARLY_915', '9:15 Early Movers (' + early915Logs.length + ')'),
             tabBtn('IMPROVE', 'AI Brain Improviser')
           ),
           h('div', { style: { display: 'flex', gap: 6 } },
