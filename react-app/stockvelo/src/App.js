@@ -198,6 +198,9 @@ function App() {
   const exitLockUntilRef = useRef({});
   const entryLockUntilRef = useRef({}); const eodSquareOffLockRef = useRef(0); const top5StreakRef = useRef({});
   const stoppedOutTodayRef = useRef(new Set());
+  const pendingEntriesRef = useRef([]);
+  const fnoSymbolsRef = useRef(new Set());
+  useEffect(() => { fetch(API_BASE + "/api/fno-symbols").then((r) => r.json()).then((d) => { if (d?.success && Array.isArray(d.symbols)) fnoSymbolsRef.current = new Set(d.symbols.map((s) => String(s).toUpperCase())); }).catch(() => {}); }, []);
   const pendingAutoOrdersRef = useRef(new Map());
   const openPositionsRef = useRef([]);
   const ordersHydratedRef = useRef(false);
@@ -495,7 +498,7 @@ if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
 }
 if (isAuto && !isClosingOrder) {
   const d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));const m=d.getHours()*60+d.getMinutes();const M=new Set(["GOLD","GOLDM","GOLDTEN","SILVER","SILVERM","SILVERMIC","COPPER","ZINC","LEAD","ALUMINIUM","CRUDEOIL","NATURALGAS"]);const dow=d.getDay();const isMcxSym=String(inst.exchange||"").toUpperCase()==="MCX"||M.has(String(inst.symbol||"").toUpperCase());if(dow===0||dow===6){appendAlgoLog("Market Hours Gate: weekend (Sat/Sun) market closed for "+inst.symbol,"WARN");return false;}if(!isMcxSym&&(m<555||m>=912)){appendAlgoLog("Market Hours Gate: blocked after-hours NSE order on "+inst.symbol,"WARN");return false;}if(isMcxSym&&(m<540||m>=1395)){appendAlgoLog("Market Hours Gate: MCX closed outside 9:00 AM - 11:15 PM IST for "+inst.symbol,"WARN");return false;}
-  const pendingEntries = [];
+  const pendingEntries = pendingEntriesRef.current;
   const activeCount = curOpen.length + pendingEntries.length;
   const activeCap = curOpen.reduce((s, p) => s + Math.max(p.investedValue || 0, p.currentValue || 0), 0) + pendingEntries.reduce((s, v) => s + v, 0);
   const existingStockCap = existingPos ? Math.max(existingPos.investedValue || 0, existingPos.currentValue || 0) : 0;
@@ -529,7 +532,7 @@ if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + err.messa
 else alert('Order Error: ' + err.message);
 return false;
 } finally {  if (!isAuto) setSubmitting(false); }
-}, [instrumentByToken, orders, algoConfig.maxCapitalPerTrade, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, tradingMode, productType, getStockPrice, appendAlgoLog]);
+}, [instrumentByToken, orders, algoConfig.maxCapitalPerTrade, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, algoConfig.fnoShortOnly, tradingMode, productType, getStockPrice, appendAlgoLog]);
   // ===== Transaction Charges Calculator (Angel One Equity - matches backend) =====
 // Delivery: STT 0.10% both sides, Brokerage ₹0, Stamp Duty 0.015% buy only
 // Intraday: STT 0.025% sell only, Brokerage min(₹20, 0.03%), Stamp Duty 0.003% buy only
