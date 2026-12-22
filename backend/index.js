@@ -227,6 +227,16 @@ async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradi
   return pos;
 }
 
+app.get("/api/fno-symbols", async (req, res) => {
+  try {
+    const master = await getScripMaster();
+    const syms = [...new Set(master.filter((m) => String(m.exch_seg || "").toUpperCase() === "NFO" && String(m.instrumenttype || "").toUpperCase() === "FUTSTK" && m.name).map((m) => String(m.name).trim().toUpperCase()))].sort();
+    res.json({ success: true, count: syms.length, symbols: syms });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // Health check
 app.get('/', (req, res) => {
   res.json({ message: 'StockVelo Trading System API is running', status: 'ok', dbConnected });
