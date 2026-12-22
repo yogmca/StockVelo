@@ -229,9 +229,12 @@ async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradi
 
 app.get("/api/fno-symbols", async (req, res) => {
   try {
-    const master = await loadNseScripMaster();
-    const syms = [...new Set(master.filter((m) => String(m.exch_seg || "").toUpperCase() === "NFO" && String(m.instrumenttype || "").toUpperCase() === "FUTSTK" && m.name).map((m) => String(m.name).trim().toUpperCase()))].sort();
-    res.json({ success: true, count: syms.length, symbols: syms });
+    if (fnoSymbolsCache.length === 0) await loadNseScripMaster();
+    res.json({ success: true, count: fnoSymbolsCache.length, symbols: fnoSymbolsCache });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -622,6 +625,7 @@ const fallbackNseInstruments = [
 ];
 
 let nseScripCache = null;
+let fnoSymbolsCache = [];
 
 async function loadNseScripMaster() {
   if (nseScripCache) return nseScripCache;
@@ -632,6 +636,7 @@ async function loadNseScripMaster() {
         const masterUrl = "https:/" + "/" + host + "/" + filePath;
     const response = await axios.get(masterUrl, { timeout: 60000, maxContentLength: Infinity, maxBodyLength: Infinity, headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" } });
     if (Array.isArray(response.data)) {
+      fnoSymbolsCache = [...new Set(response.data.filter((m) => String(m.exch_seg || "").toUpperCase() === "NFO" && String(m.instrumenttype || "").toUpperCase() === "FUTSTK" && m.name).map((m) => String(m.name).trim().toUpperCase()))].sort();
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       const mcxTargets = new Set(["GOLD", "GOLDM", "GOLDTEN", "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "LEAD", "ALUMINIUM", "CRUDEOIL", "NATURALGAS"]);
