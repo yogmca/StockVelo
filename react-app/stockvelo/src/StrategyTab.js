@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { computeIndicators } from './strategyEngine';
 const h = React.createElement;
 
-export default function StrategyTab({
+export default function StrategyTab({ orders = [],
   marketSector, setMarketSector, aiBrain, onResetAiBrain,
   tradingMode, productType, algoEnabled, setAlgoEnabled,
   strategyType, setStrategyType, algoConfig, setAlgoConfig,
@@ -463,6 +463,8 @@ export default function StrategyTab({
         if (savedAudit.length > 0) { try { localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(savedAudit)); } catch {} }
       }
       const early915Logs = (algoLogs || []).filter((l) => String(l.message || "").includes("9:15 AM Early-Mover"));
+      const _todayIstStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      const _executedOrderLogs = (orders || []).filter((o) => o.status === "EXECUTED" && new Date(o.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) === _todayIstStr).map((o) => ({ id: "ord_" + (o.orderId || o._id || o.timestamp), time: new Date(o.timestamp || Date.now()).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }), type: o.side === "BUY" ? "BUY" : "SELL", category: "EXEC_AI", message: "EXECUTED " + o.side + " " + o.quantity + " " + o.symbol + " @ ₹" + Number(o.executionPrice || o.price || 0).toFixed(2) + " (" + (o.productType || "INTRADAY") + ")" }));
       const liveExecFromLogs = (algoLogs || []).filter((l) => { const m = String(l.message || ""); return !m.includes("9:15 AM Early-Mover") && (l.type === "BUY" || l.type === "SELL" || m.startsWith("EXECUTED ") || m.startsWith("AI Signal Confirm:") || m.includes("STOP-LOSS") || m.includes("TRAILING STOP") || m.includes("TAKE-PROFIT") || m.includes("Square Off")); }).map((l) => ({ ...l, category: "EXEC_AI" }));
       const seenIds = new Set();
       const execAiLogs = [...savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH"), ...liveExecFromLogs].filter((x) => { const k = x.time + "_" + x.message; if (seenIds.has(k)) return false; seenIds.add(k); return true; }); if (liveExecFromLogs.length > 0) { try { const mergedAll = [...execAiLogs, ...savedAudit.filter((x) => x.category === "MISSED")].slice(0, 500); if (mergedAll.length > savedAudit.length) localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(mergedAll)); } catch {} }
