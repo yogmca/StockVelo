@@ -235,10 +235,6 @@ app.get("/api/fno-symbols", async (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-});
 
 // Health check
 app.get('/', (req, res) => {
