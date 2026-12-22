@@ -493,6 +493,7 @@ const curOpen = openPositionsRef.current || [];
 const existingPos = curOpen.find((p) => String(p.token) === String(token) && p.productType === product);
 const isClosingOrder = Boolean(existingPos && ((existingPos.netQty > 0 && side === 'SELL') || (existingPos.netQty < 0 && side === 'BUY')));
 if (isClosingOrder) { const ck = String(token) + "_" + product; if (Date.now() - (closingLockRef.current[ck] || 0) < 12000) return false; closingLockRef.current[ck] = Date.now(); quantity = Math.min(Number(quantity), Math.abs(Number(existingPos.netQty))); if (quantity <= 0) return false; }
+      if (!isClosingOrder && algoConfig.fnoShortOnly !== false && side === "SELL" && String(inst.exchange || "NSE").toUpperCase() === "NSE" && fnoSymbolsRef.current.size > 0 && !fnoSymbolsRef.current.has(String(inst.symbol || "").toUpperCase())) { if (isAuto) appendAlgoLog("F&O Short Guard: blocked non-F&O short on " + inst.symbol, "INFO"); return false; }
 if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   if (isAuto) appendAlgoLog("Blocked invalid DELIVERY SHORT on " + inst.symbol + " (switch Product to INTRADAY for shorting)", "WARN");
   else alert("Short selling is not allowed in DELIVERY mode. Switch Product to INTRADAY.");
