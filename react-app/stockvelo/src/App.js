@@ -1222,6 +1222,27 @@ let reservedOpenCount = openPositions.length;
     return () => clearInterval(id);
   }, [liveTicks, instrumentByToken, algoConfig.maxDayTrendPct, appendAlgoLog]);
 
+  useEffect(() => {
+    const id = setInterval(() => {
+      const slPct = Number(algoConfig.hardStopLossPct);
+      if (!Number.isFinite(slPct) || slPct <= 0) return;
+      const curOpen = openPositionsRef.current || [];
+      curOpen.forEach((p) => {
+        if (!p.netQty || !p.avgPrice) return;
+        const ltp = Number(getStockPrice(p.token) || 0);
+        if (ltp <= 0) return;
+        const movePct = p.netQty > 0 ? ((ltp - p.avgPrice) / p.avgPrice) * 100 : ((p.avgPrice - ltp) / p.avgPrice) * 100;
+        if (movePct <= -slPct) {
+          const closeSide = p.netQty > 0 ? "SELL" : "BUY";
+          const closeQty = Math.abs(Number(p.netQty));
+          appendAlgoLog("Global Stop-Loss Guard (" + movePct.toFixed(2) + "% <= -" + slPct + "%): closing " + p.symbol + " (" + closeSide + " " + closeQty + ")", "WARN");
+          executeOrder({ token: p.token, side: closeSide, quantity: closeQty, type: "MARKET", product: p.productType || "INTRADAY", price: 0, isAuto: true, symbol: p.symbol, tradingSymbol: p.tradingSymbol || p.symbol, exchange: p.exchange || "NSE" });
+        }
+      });
+    }, 2000);
+    return () => clearInterval(id);
+  }, [algoConfig.hardStopLossPct, getStockPrice, executeOrder, appendAlgoLog]);
+
   const seededTokensRef = useRef(new Set());
   const seedAttemptsRef = useRef({});
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
