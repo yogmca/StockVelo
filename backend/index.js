@@ -229,7 +229,7 @@ async function syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradi
 
 app.get("/api/fno-symbols", async (req, res) => {
   try {
-    const master = await getScripMaster();
+    const master = await loadNseScripMaster();
     const syms = [...new Set(master.filter((m) => String(m.exch_seg || "").toUpperCase() === "NFO" && String(m.instrumenttype || "").toUpperCase() === "FUTSTK" && m.name).map((m) => String(m.name).trim().toUpperCase()))].sort();
     res.json({ success: true, count: syms.length, symbols: syms });
   } catch (err) {
