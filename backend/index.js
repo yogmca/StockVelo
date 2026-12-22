@@ -236,23 +236,6 @@ app.get("/api/fno-symbols", async (req, res) => {
   }
 });
 
-app.get("/api/nse-opening-movers", async (req, res) => {
-  try {
-    const master = await loadNseScripMaster();
-    const eqBySym = new Map();
-    master.forEach((m) => { if (String(m.exch_seg || "").toUpperCase() === "NSE" && String(m.symbol || "").endsWith("-EQ")) eqBySym.set(String(m.name || "").toUpperCase(), m); });
-    const hdr = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Accept": "application/json", "Referer": "https://nseindia.com" };
-    const ckRes = await axios.get("https://nseindia.com", { timeout: 5000, headers: hdr }).catch(() => null);
-    const cookie = (ckRes?.headers?.["set-cookie"] || []).map((c) => c.split(";")[0]).join("; ");
-    const gRes = await axios.get("https://nseindia.com", { timeout: 6000, headers: { ...hdr, Cookie: cookie } }).catch(() => null);
-    const rows = gRes?.data?.NIFTY?.data || gRes?.data?.allSec?.data || [];
-    const matched = rows.map((r) => { const sym = String(r.symbol || "").toUpperCase(); const sc = eqBySym.get(sym); const pct = Number(r.perChange || r.pChange || 0); return sc && pct >= 0.8 ? { token: String(sc.token), symbol: sym, tradingSymbol: sc.symbol, exchange: "NSE", pctChange: pct, ltp: Number(r.ltp || 0) } : null; }).filter(Boolean).slice(0, 15);
-    res.json({ success: true, count: matched.length, movers: matched });
-  } catch (err) {
-    res.json({ success: true, count: 0, movers: [] });
-  }
-});
-
 // Health check
 app.get('/', (req, res) => {
   res.json({ message: 'StockVelo Trading System API is running', status: 'ok', dbConnected });
