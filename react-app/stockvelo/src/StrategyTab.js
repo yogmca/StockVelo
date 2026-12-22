@@ -484,7 +484,8 @@ export default function StrategyTab({ orders = [],
       const seenIds = new Set();
       const execAiLogs = [...savedAudit.filter((x) => x.category === "EXEC_AI" || x.category === "BOTH"), ...liveExecFromLogs].filter((x) => { const k = x.time + "_" + x.message; if (seenIds.has(k)) return false; seenIds.add(k); return true; }); if (liveExecFromLogs.length > 0) { try { const mergedAll = [...execAiLogs, ...savedAudit.filter((x) => x.category === "MISSED")].slice(0, 500); if (mergedAll.length > savedAudit.length) localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(mergedAll)); } catch {} }
       const missedLogs = savedAudit.filter((x) => x.category === "MISSED" || x.category === "BOTH");
-      const extremeLogs = _allMoversToday.filter((l) => String(l.message || "").includes("EXTREME MOVER:"));
+      const _auditExtreme = savedAudit.filter((l) => l.category === "EXTREME" || String(l.message || "").includes("EXTREME MOVER:"));
+      const extremeLogs = [..._allMoversToday.filter((l) => String(l.message || "").includes("EXTREME MOVER:")), ..._auditExtreme].filter((v, idx, arr) => arr.findIndex((a) => a.message === v.message) === idx);
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? extremeLogs : logTab === "EARLY_915" ? early915Logs : algoLogs;
       const latestAiLine = execAiLogs.find((x) => String(x.message || "").includes("Ollama ") || String(x.message || "").includes("Groq") || String(x.message || "").includes("Gemini"));
       const detectedProvider = latestAiLine ? (String(latestAiLine.message).match(/(Ollama\s+[^:|)]+|Groq|Gemini)/)?.[1]?.trim() || "Ollama qwen2.5:7b") : auditProvider;

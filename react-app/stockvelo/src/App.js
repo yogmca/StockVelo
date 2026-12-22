@@ -882,7 +882,7 @@ let reservedOpenCount = openPositions.length;
       if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){
         cooldownUntilRef.current[token]=now+60000;
         const pct = Number(tick?.pctChange || 0);
-        const _extThresh = Number(algoConfig.extremeMoverPct);
+        const _extThresh = Number(algoConfig.extremeMoverPct ?? 3);
       if (Number.isFinite(_extThresh) && _extThresh > 0 && Math.abs(pct) >= _extThresh) {
         const ltpVal = Number(tick?.ltp || 0);
         const vwapVal = Number(ind?.vwap || 0);
