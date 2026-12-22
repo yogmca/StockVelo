@@ -1206,7 +1206,7 @@ let reservedOpenCount = openPositions.length;
         const vwap = Number(tk?.vwap || 0);
         const pct = Number(tk?.pctChange || 0);
         const imb = Number(tk?.buySellImbalance || 0);
-        if (ltp >= 40 && open > 0 && vwap > 0 && ltp > open && ltp > vwap && pct >= 0.6 && pct <= maxTrend && (imb === 0 || imb >= 5)) {
+        const effOpen = open > 0 ? open : Number(tk?.prevClose || 0); if (ltp >= 40 && effOpen > 0 && ltp > effOpen && (vwap <= 0 || ltp > vwap) && pct >= 0.5 && pct <= maxTrend) {
           earlyMoverLoadedRef.current.add(String(tok));
           earlyHits.push({ token: String(tok), symbol: info.symbol, pct });
         }
