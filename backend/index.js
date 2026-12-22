@@ -1166,7 +1166,7 @@ app.get("/api/premarket/brief", async (req, res) => {
           const title = (block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1] || "").replace(/<[^>]+>/g, "").replace(/\]\]>/g, "").trim();
           const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "").trim();
           const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || "").trim();
-          if (title && !/stock price history|share price highlights/i.test(title)) items.push({ title, link, pubDate });
+          if (title && !/stock price history|share price highlights|trading holidays|market holiday/i.test(title)) items.push({ title, link, pubDate });
         }
       } catch (feedErr) {
         console.warn("Pre-market RSS warning:", feedErr.message);
@@ -1194,7 +1194,7 @@ app.get("/api/premarket/brief", async (req, res) => {
     );
 
     const bullWords = /\b(deal|order|win|wins|won|surge|surges|rally|rallies|rise|rises|rose|gain|gains|buy|upgrade|profit|growth|approval|approved|partnership|contract|boom|high|outperform|bets)\b/i;
-    const bearWords = /\b(war|strike|attack|sanction|fall|falls|drop|drops|slump|loss|probe|raid|ban|downgrade|crisis|inflation|spike|cut|wipeout|erode|eroders|overhaul|plunge|plunges|crash)\b/i;
+    const bearWords = /\b(war|strike|attack|sanction|fall|falls|drop|drops|slump|loss|probe|raid|ban|downgrade|crisis|inflation|spike|cut|wipeout|erode|eroders|overhaul|plunge|plunges|crash|tumble|tumbles|tumbled|mayhem|slip|slips|slipped|52-week low|bleed|bleeding|sink|sinks|sank|decline|declines|weak|weakness|drag|selloff|sell-off|tank|tanks|slide|slides|correction|rout|bloodbath|bearish|short)\b/i;
     const genericBlock = new Set(["CHEMICAL","WEALTH","CAPITAL","POWER","GLOBAL","INDIA","SHARE","STOCK","FINANCE","ENERGY","GREEN","TUBE","TUBES","MOTOR","MOTORS","HOTEL","HOTELS","MEDIA","STEEL","SUGAR","PAPER","CEMENT","TEXTILE","HEALTH","FUTURE","FIRST","PRIME","ROYAL","CROWN","STAR","SUN","GOLD","SILVER","OIL","GAS","AUTO","TECH","INFO","DATA","NET","SOFT","WARE","LAB","LABS","BIO","LIFE","CARE","SAFE","FAST","BEST","TOP","HIGH","LOW","NEW","OLD","BIG","ONE","TWO","ALL","FOR","THE","AND","POST","LIST","OWN","ANY","KNOW","NEED"]);
 
     let bullScore = 0;
@@ -1236,7 +1236,7 @@ app.get("/api/premarket/brief", async (req, res) => {
           const relClause = clauses.find((cl) => { const u = " " + cl.toUpperCase().replace(/[^A-Z0-9]+/g, " ") + " "; return (symMatch && u.includes(" " + symUp + " ")) || (nameMatch && u.includes(" " + cleanName + " ")); }) || art.title;
           const cBull = bullWords.test(relClause);
           const cBear = bearWords.test(relClause);
-          const itemBias = cBear && !cBull ? "BEARISH" : cBull && !cBear ? "BULLISH" : (isBear && !isBull ? "BEARISH" : "BULLISH");
+          const isBrokerAuthor = new RegExp("\\b" + symUp + "\\s+(picks|lists|sees|targets|recommends|upgrades|downgrades|bets|says)\\b", "i").test(relClause); if (isBrokerAuthor) continue; const itemBias = (cBear || isBear) ? "BEARISH" : (cBull || isBull) ? "BULLISH" : "NEUTRAL";
           const prev = stockHits.get(inst.token) || {
             token: String(inst.token),
             exchange: "NSE",
@@ -1272,11 +1272,24 @@ app.get("/api/premarket/brief", async (req, res) => {
     }
     catalysts = catalysts.slice(0, 10);
 
-    const macroTone = bullScore > bearScore + 1 ? "BULLISH" : bearScore > bullScore + 1 ? "BEARISH" : "MIXED";
+    const macroTone = bearScore > bullScore ? "BEARISH" : bullScore > bearScore + 1 ? "BULLISH" : "MIXED";
+      let nextDayPrediction = null;
+      try {
+        const gUrl = proto + ["news", "google", "com"].join(".") + "/rss/search?q=GIFT+Nifty+OR+Dow+Jones+OR+Nasdaq+stock+market+today&hl=en-IN&gl=IN&ceid=IN:en&_ts=" + Date.now();
+        const gResp = await fetch(gUrl, { headers: { "User-Agent": "StockVelo/1.0" } }).catch(() => null);
+        const gXml = gResp ? await gResp.text() : "";
+        const gTitles = [...gXml.matchAll(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/gi)].map((m) => m[1].replace(/<[^>]+>/g, "").trim()).filter((t) => t && !/Google News/i.test(t)).slice(0, 6);
+        const topNewsStr = [...gTitles, ...deduped.slice(0, 6).map((h) => h.title)].join(" | ");
+        const ollamaUrl = (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434") + "/api/generate";
+        const oPrompt = "You are an Indian NSE equity market strategist. Based on these overnight global/GIFT Nifty/India market headlines (bullish headlines=" + bullScore + ", bearish headlines=" + bearScore + "): " + topNewsStr + "\nPredict tomorrow morning NSE opening direction in 2 crisp lines: Line 1: DIRECTION: BULLISH or BEARISH or RANGE-BOUND (Confidence: HIGH/MEDIUM/LOW). Line 2: WHY & STRATEGY: 1 sentence explaining overnight drivers and whether to favor LONG breakouts or SHORT breakdowns.";
+        const oRes = await axios.post(ollamaUrl, { model: process.env.OLLAMA_MODEL || "qwen2.5:7b", prompt: oPrompt, stream: false }, { timeout: 10000 }).catch(() => null);
+        nextDayPrediction = oRes?.data?.response?.trim() || ("DIRECTION: " + macroTone + " (Confidence: MEDIUM)\nWHY & STRATEGY: Headline sentiment shows " + bullScore + " bullish vs " + bearScore + " bearish cues; favor " + (macroTone === "BEARISH" ? "SHORT breakdowns below VWAP" : macroTone === "BULLISH" ? "LONG breakouts above VWAP" : "selective VWAP setups") + ".");
+      } catch {}
     res.json({
       success: true,
       generatedAt: new Date().toISOString(),
       macroTone,
+        nextDayPrediction,
       bullScore,
       bearScore,
       headlines: deduped.slice(0, 8),
