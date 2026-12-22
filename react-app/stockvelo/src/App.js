@@ -882,7 +882,24 @@ let reservedOpenCount = openPositions.length;
       if (!pos && productType==="INTRADAY" && tradeScore.isDailyTrendExhausted){
         cooldownUntilRef.current[token]=now+60000;
         const pct = Number(tick?.pctChange || 0);
+        const _extThresh = Number(algoConfig.extremeMoverPct);
+      if (Number.isFinite(_extThresh) && _extThresh > 0 && Math.abs(pct) >= _extThresh) {
         const ltpVal = Number(tick?.ltp || 0);
+        const vwapVal = Number(ind?.vwap || 0);
+        const biasTag = pct > 0 ? (ltpVal > vwapVal ? "SURGE LONG WATCH (Above VWAP)" : "EXTREME SPIKE PULLBACK WATCH") : (ltpVal < vwapVal ? "CRASH SHORT WATCH (Below VWAP)" : "OVERSOLD BOUNCE WATCH");
+        const extMsg = "EXTREME MOVER: " + inst.symbol + " (" + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% | LTP ₹" + ltpVal.toFixed(2) + " | VWAP ₹" + vwapVal.toFixed(2) + ") -> " + biasTag;
+        try {
+          const key = "stockvelo_ai_audit_logs_v1";
+          const existing = JSON.parse(localStorage.getItem(key) || "[]");
+          const recentSame = existing.find((x) => x.category === "EXTREME" && x.symbol === inst.symbol && (now - Number(x.ts || 0)) < 300000);
+          if (!recentSame) {
+            const extEntry = { id: String(now) + "_" + inst.symbol, time: new Date().toLocaleTimeString(), ts: now, type: pct > 0 ? "BUY" : "SELL", category: "EXTREME", symbol: inst.symbol, message: extMsg };
+            localStorage.setItem(key, JSON.stringify([extEntry, ...existing].slice(0, 500)));
+            appendAlgoLog(extMsg, pct > 0 ? "BUY" : "SELL");
+          }
+        } catch {}
+      }
+      const ltpVal = Number(tick?.ltp || 0);
         const vwapVal = Number(ind?.vwap || 0);
         const biasTag = pct > 0 ? (ltpVal > vwapVal ? "SURGE LONG WATCH (Above VWAP)" : "EXTREME SPIKE PULLBACK WATCH") : (ltpVal < vwapVal ? "CRASH SHORT WATCH (Below VWAP)" : "OVERSOLD BOUNCE WATCH");
         try {
