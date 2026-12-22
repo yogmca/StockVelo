@@ -1260,6 +1260,31 @@ let reservedOpenCount = openPositions.length;
     return () => clearInterval(id);
   }, [algoConfig.hardStopLossPct, getStockPrice, executeOrder, appendAlgoLog]);
 
+  const nseOpeningFetchedRef = useRef("");
+  useEffect(() => {
+    const id = setInterval(async () => {
+      const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      if (ist.getDay() === 0 || ist.getDay() === 6) return;
+      const mins = ist.getHours() * 60 + ist.getMinutes();
+      if (mins < 555 || mins > 580) return;
+      const todayKey = ist.toLocaleDateString("en-CA") + "_" + Math.floor(mins / 5);
+      if (nseOpeningFetchedRef.current === todayKey) return;
+      nseOpeningFetchedRef.current = todayKey;
+      try {
+        const res = await fetch(API_BASE + "/api/nse-opening-movers");
+        const data = await res.json();
+        const maxT = Number(algoConfig.maxDayTrendPct || algoConfig.maxNseTrendPct || 5);
+        const picks = (data?.movers || []).filter((m) => Number(m.pctChange || 0) >= 0.8 && Number(m.pctChange || 0) <= maxT);
+        if (picks.length > 0) {
+          setInstruments((prev) => { const seen = new Set(prev.map((p) => String(p.token))); const add = picks.filter((p) => !seen.has(String(p.token))).map((p) => ({ ...p, fallbackPrice: p.ltp || 0 })); return [...add, ...prev]; });
+          setAlgoConfig((prev) => ({ ...prev, selectedTokens: [...new Set([...picks.map((p) => String(p.token)), ...(prev.selectedTokens || []).map(String)])].slice(0, 45) }));
+          appendAlgoLog("9:15 AM Early-Mover Watchlist Added (NSE Opening Gainers): " + picks.map((p) => p.symbol + " (+" + Number(p.pctChange).toFixed(2) + "%)").join(", "), "BUY");
+        }
+      } catch {}
+    }, 10000);
+    return () => clearInterval(id);
+  }, [algoConfig.maxDayTrendPct, algoConfig.maxNseTrendPct, appendAlgoLog]);
+
   const seededTokensRef = useRef(new Set());
   const seedAttemptsRef = useRef({});
   const seedHistoricalCandles = useCallback(async (tokensToSeed) => {
