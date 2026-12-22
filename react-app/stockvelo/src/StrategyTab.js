@@ -462,6 +462,7 @@ export default function StrategyTab({ orders = [],
         });
         if (savedAudit.length > 0) { try { localStorage.setItem("stockvelo_ai_audit_logs_v1", JSON.stringify(savedAudit)); } catch {} }
       }
+      const liveMissedFromLogs = (algoLogs || []).filter((l) => { const m = String(l.message || ""); return m.startsWith("AI Signal Reject:") || m.startsWith("Order REJECTED:") || m.includes("F&O Short Guard:") || m.includes("Ask-Book Depth Guard:") || m.includes("Cap Gate:"); }).map((l) => ({ ...l, category: "MISSED" }));
       const early915Logs = (algoLogs || []).filter((l) => String(l.message || "").includes("9:15 AM Early-Mover"));
       const _todayIstStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       const _executedOrderLogs = (orders || []).filter((o) => o.status === "EXECUTED" && new Date(o.timestamp || Date.now()).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) === _todayIstStr).map((o) => ({ id: "ord_" + (o.orderId || o._id || o.timestamp), time: new Date(o.timestamp || Date.now()).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }), type: o.side === "BUY" ? "BUY" : "SELL", category: "EXEC_AI", message: "EXECUTED " + o.side + " " + o.quantity + " " + o.symbol + " @ ₹" + Number(o.executionPrice || o.price || 0).toFixed(2) + " (" + (o.productType || "INTRADAY") + ")" }));
