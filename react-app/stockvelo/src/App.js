@@ -166,7 +166,7 @@ function App() {
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
     targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
-    portfolioProfitLock: 2500, allowShortSell: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
+    portfolioProfitLock: 2500, allowShortSell: true, fnoShortOnly: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
     trendMinPctChange: 0.5, trendTargetPct: 1.0, trendTrailPct: 0.8, trendReEntryPct: 0.3, trendMaxPyramid: 1,
     maxDailyTrades: 20, maxConsecutiveLosses: 3,
     minWarmupBars: 15,
@@ -199,6 +199,7 @@ function App() {
   const entryLockUntilRef = useRef({}); const eodSquareOffLockRef = useRef(0); const top5StreakRef = useRef({});
   const stoppedOutTodayRef = useRef(new Set());
   const pendingEntriesRef = useRef([]);
+  const closingLockRef = useRef({});
   const fnoSymbolsRef = useRef(new Set());
   useEffect(() => { fetch(API_BASE + "/api/fno-symbols").then((r) => r.json()).then((d) => { if (d?.success && Array.isArray(d.symbols)) fnoSymbolsRef.current = new Set(d.symbols.map((s) => String(s).toUpperCase())); }).catch(() => {}); }, []);
   const pendingAutoOrdersRef = useRef(new Map());
@@ -491,7 +492,7 @@ const orderNotional = (type === 'LIMIT' ? Number(price) : currentLtp) * Number(q
 const curOpen = openPositionsRef.current || [];
 const existingPos = curOpen.find((p) => String(p.token) === String(token) && p.productType === product);
 const isClosingOrder = Boolean(existingPos && ((existingPos.netQty > 0 && side === 'SELL') || (existingPos.netQty < 0 && side === 'BUY')));
-if (isClosingOrder) { quantity = Math.min(Number(quantity), Math.abs(Number(existingPos.netQty))); if (quantity <= 0) return false; }
+if (isClosingOrder) { const ck = String(token) + "_" + product; if (Date.now() - (closingLockRef.current[ck] || 0) < 12000) return false; closingLockRef.current[ck] = Date.now(); quantity = Math.min(Number(quantity), Math.abs(Number(existingPos.netQty))); if (quantity <= 0) return false; }
 if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   if (isAuto) appendAlgoLog("Blocked invalid DELIVERY SHORT on " + inst.symbol + " (switch Product to INTRADAY for shorting)", "WARN");
   else alert("Short selling is not allowed in DELIVERY mode. Switch Product to INTRADAY.");
