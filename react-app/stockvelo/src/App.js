@@ -1206,7 +1206,7 @@ let reservedOpenCount = openPositions.length;
         const vwap = Number(tk?.vwap || 0);
         const pct = Number(tk?.pctChange || 0);
         const imb = Number(tk?.buySellImbalance || 0);
-        const effOpen = open > 0 ? open : Number(tk?.prevClose || 0); if (ltp >= 40 && effOpen > 0 && ltp > effOpen && (vwap <= 0 || ltp > vwap) && pct >= 0.5 && pct <= maxTrend) {
+        const effOpen = open > 0 ? open : Number(tk?.prevClose || 0); const isBullEarly = ltp > effOpen && (vwap <= 0 || ltp > vwap) && pct >= 0.5 && pct <= maxTrend; const isBearEarly = ltp < effOpen && (vwap <= 0 || ltp < vwap) && pct <= -0.5 && pct >= -maxTrend; if (ltp >= 40 && effOpen > 0 && (isBullEarly || isBearEarly)) {
           earlyMoverLoadedRef.current.add(String(tok));
           earlyHits.push({ token: String(tok), symbol: info.symbol, pct });
         }
@@ -1216,7 +1216,7 @@ let reservedOpenCount = openPositions.length;
           ...prev,
           selectedTokens: [...new Set([...(prev.selectedTokens || []).map(String), ...earlyHits.map((h) => h.token)])].slice(-45),
         }));
-        appendAlgoLog("9:15 AM Early-Mover Watchlist Added: " + earlyHits.map((h) => h.symbol + " (+" + h.pct.toFixed(2) + "% > Open & VWAP)").join(", "), "BUY");
+        appendAlgoLog("9:15 AM Early-Mover Watchlist Added: " + earlyHits.map((h) => h.symbol + " (" + (h.pct >= 0 ? "+" : "") + h.pct.toFixed(2) + "% vs Open/VWAP)").join(", "), "BUY");
       }
     }, 5000);
     return () => clearInterval(id);
