@@ -166,7 +166,7 @@ function App() {
     rsiBuyThreshold: 55, rsiOversold: 30, adxTrendMin: 22, adxSidewaysMax: 20,
     minVolSpike: 1.5, minBuyImbalancePct: 5, atrMultiplier: 1.5,
     targetProfitPct: 1.5, hardStopLossPct: 1.0, maxCapitalPerTrade: 15000,
-    portfolioProfitLock: 2500, allowShortSell: true, fnoShortOnly: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
+    portfolioProfitLock: 2500, allowShortSell: true, fnoShortOnly: true, fnoShortOnly: true, maxOpenPositions: 5, maxTotalCapital: 75000, selectedTokens: ['3045', '2885', '11536', '1594'],
     trendMinPctChange: 0.5, trendTargetPct: 1.0, trendTrailPct: 0.8, trendReEntryPct: 0.3, trendMaxPyramid: 1,
     maxDailyTrades: 20, maxConsecutiveLosses: 3,
     minWarmupBars: 15,
