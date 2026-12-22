@@ -1794,7 +1794,7 @@ setOrders(new Array());
             symbol: p.symbol,
             token: String(p.token),
             avgPrice: Number(p.avgPrice || 0),
-            exitPrice: Number(p.ltp || p.avgPrice || 0),
+            exitPrice: Number((orders.filter((o)=>String(o.token)===String(p.token)&&(o.productType||"INTRADAY")===p.productType&&o.status==="EXECUTED").slice(-1)[0]?.executionPrice) || p.exitPrice || p.avgPrice || 0),
             realizedPnL: Number(p.realizedPnL || 0),
             closedDate: istDate,
             closedTime: istTime,
