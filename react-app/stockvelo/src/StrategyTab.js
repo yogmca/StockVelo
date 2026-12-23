@@ -489,6 +489,7 @@ export default function StrategyTab({ orders = [],
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? extremeLogs : logTab === "EARLY_915" ? early915Logs : algoLogs;
       const latestAiLine = execAiLogs.find((x) => String(x.message || "").includes("Ollama ") || String(x.message || "").includes("Groq") || String(x.message || "").includes("Gemini"));
       const detectedProvider = latestAiLine ? (String(latestAiLine.message).match(/(Ollama\s+[^:|)]+|Groq|Gemini)/)?.[1]?.trim() || "Ollama qwen2.5:7b") : auditProvider;
+      useEffect(() => { if (!algoEnabled) return; const t0 = setTimeout(() => { runAiSelfAudit(); }, 5000); const iv = setInterval(() => { runAiSelfAudit(); }, 300000); return () => { clearTimeout(t0); clearInterval(iv); }; }, [algoEnabled]);
       const runAiSelfAudit = async () => {
         setIsAuditing(true);
         try {
