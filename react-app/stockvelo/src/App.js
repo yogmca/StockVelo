@@ -471,7 +471,7 @@ function App() {
   }, [liveTicks, instrumentByToken, lastOrderPriceByToken]);
 
   const appendAlgoLog = useCallback((message, type = 'INFO') => {
-    if (String(message || "").startsWith("AI Signal Confirm:")) { try { const k = "stockvelo_ai_audit_logs_v1"; const ex = JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify([{ id: String(Date.now()) + "_ai", time: new Date().toLocaleTimeString(), type: "INFO", category: "EXEC_AI", message: String(message) }, ...ex].slice(0, 500))); } catch {} }
+    if (String(message || "").startsWith("AI Signal Confirm:")) { try { const sym = String(message).split("AI Signal Confirm:")[1]?.trim().split(/\s+/)[0]; if (sym) { const mKey = "stockvelo_last_ai_reason_v1"; const map = JSON.parse(localStorage.getItem(mKey) || "{}"); map[sym] = String(message).replace("AI Signal Confirm: " + sym + " ", ""); localStorage.setItem(mKey, JSON.stringify(map)); } } catch {} try { const k = "stockvelo_ai_audit_logs_v1"; const ex = JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify([{ id: String(Date.now()) + "_ai", time: new Date().toLocaleTimeString(), type: "INFO", category: "EXEC_AI", message: String(message) }, ...ex].slice(0, 500))); } catch {} }
     setAlgoLogs((prev) => [{ id: String(Date.now()) + '_' + String(Math.random()), time: new Date().toLocaleTimeString(), type, message }, ...prev.slice(0, 120)]);
   }, new Array());
 
