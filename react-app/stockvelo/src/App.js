@@ -471,6 +471,7 @@ function App() {
   }, [liveTicks, instrumentByToken, lastOrderPriceByToken]);
 
   const appendAlgoLog = useCallback((message, type = 'INFO') => {
+    if (String(message || "").startsWith("AI Signal Confirm:")) { try { const k = "stockvelo_ai_audit_logs_v1"; const ex = JSON.parse(localStorage.getItem(k) || "[]"); localStorage.setItem(k, JSON.stringify([{ id: String(Date.now()) + "_ai", time: new Date().toLocaleTimeString(), type: "INFO", category: "EXEC_AI", message: String(message) }, ...ex].slice(0, 500))); } catch {} }
     setAlgoLogs((prev) => [{ id: String(Date.now()) + '_' + String(Math.random()), time: new Date().toLocaleTimeString(), type, message }, ...prev.slice(0, 120)]);
   }, new Array());
 
