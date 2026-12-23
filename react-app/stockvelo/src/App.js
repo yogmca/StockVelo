@@ -247,7 +247,7 @@ function App() {
   const fetchOrders = useCallback(async (mode) => {
     try {
       const res = await fetch(API_BASE + '/api/orders?mode=' + mode);
-      const data = await res.json();
+      clearTimeout(ordTid); const data = await res.json();
       if (data.success) setOrders(data.orders);
     } catch (err) { console.error(err); }
   }, new Array());
@@ -493,7 +493,7 @@ const orderNotional = (type === 'LIMIT' ? Number(price) : currentLtp) * Number(q
 const curOpen = openPositionsRef.current || [];
 const existingPos = curOpen.find((p) => String(p.token) === String(token) && p.productType === product) || curOpen.find((p) => String(p.token) === String(token)); if (existingPos && !isAuto) product = existingPos.productType || product;
 const isClosingOrder = Boolean(existingPos && ((existingPos.netQty > 0 && side === 'SELL') || (existingPos.netQty < 0 && side === 'BUY')));
-if (isClosingOrder) { const ck = String(token) + "_" + product; if (Date.now() - (closingLockRef.current[ck] || 0) < 12000) return false; closingLockRef.current[ck] = Date.now(); quantity = Math.min(Number(quantity), Math.abs(Number(existingPos.netQty))); if (quantity <= 0) return false; }
+if (isClosingOrder) { const ck = String(token) + "_" + product; if (isAuto && Date.now() - (closingLockRef.current[ck] || 0) < 12000) return false; closingLockRef.current[ck] = Date.now(); quantity = Math.min(Number(quantity), Math.abs(Number(existingPos.netQty))); if (quantity <= 0) return false; }
       if (!isClosingOrder && algoConfig.fnoShortOnly !== false && side === "SELL" && String(inst.exchange || "NSE").toUpperCase() === "NSE" && fnoSymbolsRef.current.size > 0 && !fnoSymbolsRef.current.has(String(inst.symbol || "").toUpperCase())) { if (isAuto) appendAlgoLog("F&O Short Guard: blocked non-F&O short on " + inst.symbol, "INFO"); return false; }
 if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   if (isAuto) appendAlgoLog("Blocked invalid DELIVERY SHORT on " + inst.symbol + " (switch Product to INTRADAY for shorting)", "WARN");
@@ -521,7 +521,7 @@ if (isAuto && !isClosingOrder) {
   }
   
 }
-const res = await fetch(API_BASE + '/api/orders', {
+const ordAc = new AbortController(); const ordTid = setTimeout(() => ordAc.abort(), 10000); const res = await fetch(API_BASE + '/api/orders', { signal: ordAc.signal,
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade), maxTotalCapital: Number(algoConfig.maxTotalCapital), maxOpenPositions: Number(algoConfig.maxOpenPositions) }),
