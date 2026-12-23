@@ -521,8 +521,8 @@ export default function StrategyTab({ orders = [],
         const contScore = Math.min(99, Math.round(30 + accelPts + vwapPts + bookPts + headPts));
         const isTopPick = (isLongBreakout || isShortBreakdown) && contScore >= minContRank;
         const tag = isTopPick ? ("⭐ RANK #" + contScore + " CONTINUATION [Live " + (livePct >= 0 ? "+" : "") + livePct.toFixed(2) + "% | Since Alert " + (postAlertGainPct >= 0 ? "+" : "") + postAlertGainPct.toFixed(2) + "% | VWAP Gap " + (vwapGapPct >= 0 ? "+" : "") + vwapGapPct.toFixed(2) + "% | Book " + (bookImbPct >= 0 ? "+" : "") + Math.round(bookImbPct) + "%] — ") : "";
-        return { ...l, _contScore: contScore, _isTopPick: isTopPick, message: tag + raw };
-      }).sort((a, b) => (b._isTopPick ? 1 : 0) - (a._isTopPick ? 1 : 0) || b._contScore - a._contScore);
+        return { ...l, _sym: sym, _contScore: contScore, _isTopPick: isTopPick, message: tag + raw };
+      }).sort((a, b) => (b._isTopPick ? 1 : 0) - (a._isTopPick ? 1 : 0) || b._contScore - a._contScore).filter((item, idx, arr) => !item._sym || arr.findIndex((x) => x._sym === item._sym) === idx);
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? scoredExtremeLogs : logTab === "EARLY_915" ? early915Logs : algoLogs;
       const latestAiLine = execAiLogs.find((x) => String(x.message || "").includes("Ollama ") || String(x.message || "").includes("Groq") || String(x.message || "").includes("Gemini"));
       const detectedProvider = latestAiLine ? (String(latestAiLine.message).match(/(Ollama\s+[^:|)]+|Groq|Gemini)/)?.[1]?.trim() || "Ollama qwen2.5:7b") : auditProvider;
