@@ -18,6 +18,8 @@ export default function StrategyTab({ orders = [],
   const [logTab, setLogTab] = useState('ALL');
   const [aiAuditReport, setAiAuditReport] = useState('');
   const [isAuditing, setIsAuditing] = useState(false);
+  const auditTriggerRef = React.useRef(null);
+  useEffect(() => { if (!algoEnabled) return; const t0 = setTimeout(() => { if (auditTriggerRef.current) auditTriggerRef.current(); }, 5000); const iv = setInterval(() => { if (auditTriggerRef.current) auditTriggerRef.current(); }, 300000); return () => { clearTimeout(t0); clearInterval(iv); }; }, [algoEnabled]);
   const [auditProvider, setAuditProvider] = useState('Auto LLM');
   const [scanLimit, setScanLimit] = useState(20);
   const [scanSearch, setScanSearch] = useState('');
@@ -489,7 +491,6 @@ export default function StrategyTab({ orders = [],
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? extremeLogs : logTab === "EARLY_915" ? early915Logs : algoLogs;
       const latestAiLine = execAiLogs.find((x) => String(x.message || "").includes("Ollama ") || String(x.message || "").includes("Groq") || String(x.message || "").includes("Gemini"));
       const detectedProvider = latestAiLine ? (String(latestAiLine.message).match(/(Ollama\s+[^:|)]+|Groq|Gemini)/)?.[1]?.trim() || "Ollama qwen2.5:7b") : auditProvider;
-      useEffect(() => { if (!algoEnabled) return; const t0 = setTimeout(() => { runAiSelfAudit(); }, 5000); const iv = setInterval(() => { runAiSelfAudit(); }, 300000); return () => { clearTimeout(t0); clearInterval(iv); }; }, [algoEnabled]);
       const runAiSelfAudit = async () => {
         setIsAuditing(true);
         try {
@@ -503,7 +504,7 @@ export default function StrategyTab({ orders = [],
         const recentFills = "Active Stream (" + (typeof algoLogs !== "undefined" ? algoLogs : []).length + " ticks): " + activeLogSummary + "\n" + (execAiLogs.filter((x) => x.type === "BUY" || x.type === "SELL").slice(0, 12).map((x) => "[" + x.time + "] " + x.message).join("\n") || "") + "\nOpen Positions: " + ((openPositions || []).map((p) => p.symbol + " " + (p.netQty > 0 ? "LONG" : "SHORT") + " " + Math.abs(p.netQty) + " @ ₹" + Number(p.avgPrice || 0).toFixed(2)).join(", ") || "None");
           const brainStats = Object.entries(aiBrain?.strategies || {}).map(([k, s]) => k + ": " + (s.trades || 0) + " trades, Net ₹" + Number(s.netPnL || 0).toFixed(0)).join(" | ");
           const prompt = "You are an algorithmic trading strategy auditor. Analyze these live trading logs and suggest 3 concrete code or strategy logic improvements (NOT UI parameter changes):\nBrain Stats: " + brainStats + "\nTop Non-UI Missed Setups / LLM Vetoes: " + topVetoes + "\nRecent Fills:\n" + recentFills;
-          const ac = new AbortController(); const tid = setTimeout(() => ac.abort(), 14000); const bResp = await fetch(API_BASE + "/api/ai/strategy-audit", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brainStats, topVetoes, recentFills }) }); clearTimeout(tid);
+          const ac = new AbortController(); const tid = setTimeout(() => ac.abort(), 14000); auditTriggerRef.current = runAiSelfAudit; const bResp = await fetch(API_BASE + "/api/ai/strategy-audit", { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brainStats, topVetoes, recentFills }) }); clearTimeout(tid);
           const bData = await bResp.json();
           const replyText = bData?.answer || bData?.reply || bData?.response || bData?.text;
           if (replyText) {
