@@ -971,7 +971,14 @@ let reservedOpenCount = openPositions.length;
         });
         const signalData = await signalRes.json();
         if (signalData.success && signalData.signal) {
-          if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW") {
+          const _aiSc = Number(signalData.signal.score ?? 0);
+            const _minAiSc = Number(algoConfig.minAiSignalScore ?? 75);
+            if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW" || _aiSc < _minAiSc) {
+              if (_aiSc < _minAiSc && signalData.signal.action !== "NO_TRADE" && signalData.signal.confidence !== "LOW") {
+                appendAlgoLog("AI Score Reject: " + inst.symbol + " (AI score=" + _aiSc + " < Min AI Score " + _minAiSc + ")", "INFO");
+                cooldownUntilRef.current[token] = Date.now() + 30000;
+                return;
+              }
             appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.signal.reasons || []).join(", "), "INFO");
             cooldownUntilRef.current[token] = Date.now() + 30000;
             return;
