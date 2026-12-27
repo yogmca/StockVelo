@@ -1147,19 +1147,45 @@ res.status(500).json({ success: false, message: err.message });
 
   // ===== LLM Final Veto Check (1st: Local Ollama qwen2.5:7b, 2nd: Groq, 3rd: Gemini) =====
   async function runLlmTradeVeto(signal, reqContext = {}) {
+    const cfg = reqContext.algoConfig || {};
+    const liveLtp = Number(signal.ltp || 0);
+    const liveVwap = Number(reqContext.vwap || signal.vwap || 0);
+    const vwapStretchPct = liveVwap > 0 ? Number((((liveLtp - liveVwap) / liveVwap) * 100).toFixed(2)) : 0;
+    const maxVwapStretchPct = Number(((Number(cfg.maxNseTrendPct || 4) * 0.55)).toFixed(2));
+    const bookImbalancePct = Number(Number(reqContext.buySellImbalance || 0).toFixed(1));
+    const minBookGuardPct = Number(((Number(cfg.hardStopLossPct || 0.95) * 15)).toFixed(1));
+    const niftyMovePct = Number(Number(reqContext.niftyPct || 0).toFixed(2));
+    const maxNiftyOpposePct = Number(((Number(cfg.hardStopLossPct || 0.95) * 0.4)).toFixed(2));
+    const posList = Array.isArray(reqContext.currentPositions) ? reqContext.currentPositions : [];
+    const sameSideOpenCount = posList.filter((p) => String(p.side || "").toUpperCase() === String(signal.action || "").toUpperCase()).length;
+    const maxSameSideLimit = Math.max(1, Math.floor(Number(cfg.maxOpenPositions || 5) * 0.6));
     const prompt =
       "You are a strict Indian NSE/MCX quantitative risk manager. Evaluate this " +
       signal.action + " (" + (signal.action === "BUY" ? "LONG" : "SHORT") + ") trade setup and decide whether to APPROVE or VETO it.\n" +
-      "Reject setups that fight the market regime, have overextended RSI (RSI > 72 for BUY or RSI < 28 for SELL in trend mode), weak ADX (< 18 in trend mode), or poor VWAP alignment.\n" +
+      "VETO rules (all thresholds derived dynamically from user UI config):\n" +
+      "1) VWAP Stretch Guard: VETO if BUY and vwapStretchPct > maxVwapStretchPct, or if SELL and vwapStretchPct < -maxVwapStretchPct (chasing extended move).\n" +
+      "2) Order-Book Trap Guard: VETO if BUY and bookImbalancePct < -minBookGuardPct (heavy seller wall), or if SELL and bookImbalancePct > minBookGuardPct (heavy buyer wall).\n" +
+      "3) NIFTY Index Alignment: VETO if BUY and niftyMovePct < -maxNiftyOpposePct, or if SELL and niftyMovePct > maxNiftyOpposePct (fighting strong index move).\n" +
+      "4) Same-Side Concentration Guard: VETO if sameSideOpenCount >= maxSameSideLimit.\n" +
+      "5) Technical Alignment: VETO if ADX < adxTrendMin in trend mode or poor VWAP/regime alignment.\n" +
       "Respond ONLY with valid JSON: {\"approve\": true, \"reason\": \"concise 8-word reason\"} or {\"approve\": false, \"reason\": \"concise 8-word reason\"}.\n\n" +
-      "Setup Telemetry:\n" + JSON.stringify({
+      "Setup Telemetry & Dynamic UI Thresholds:\n" + JSON.stringify({
         symbol: signal.symbol,
         exchange: signal.exchange,
         side: signal.action,
         regime: reqContext.regime,
         marketRegime: reqContext.marketRegime,
-        ltp: signal.ltp,
-        vwap: signal.vwap,
+        ltp: liveLtp,
+        vwap: liveVwap,
+        vwapStretchPct,
+        maxVwapStretchPct,
+        bookImbalancePct,
+        minBookGuardPct,
+        niftyMovePct,
+        maxNiftyOpposePct,
+        sameSideOpenCount,
+        maxSameSideLimit,
+        adxTrendMin: cfg.adxTrendMin,
         ema20: signal.ema20,
         ema50: signal.ema50,
         rsi14: signal.rsi14,
@@ -1278,7 +1304,7 @@ res.status(500).json({ success: false, message: err.message });
 
   app.post('/api/ai/strategy-signal', async (req, res) => {
     try {
-      const { symbol, regime, side, ltp, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig } = req.body || {};
+      const { symbol, regime, side, ltp, vwap, niftyPct, buySellImbalance, algoConfig, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig } = req.body || {};
       if (!symbol || !regime || !side || ltp == null) {
         return res.status(400).json({ success: false, message: 'symbol, regime, side, ltp required' });
       }
@@ -1289,7 +1315,7 @@ res.status(500).json({ success: false, message: err.message });
         deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig,
       });
       if (result.action === 'BUY' || result.action === 'SELL') {
-        const verdict = await runLlmTradeVeto(result, { regime, marketRegime });
+        const verdict = await runLlmTradeVeto(result, { regime, marketRegime, vwap, niftyPct, buySellImbalance, currentPositions, algoConfig });
         result.llmVeto = verdict;
         if (!verdict.approve) {
           result.action = 'NO_TRADE';
