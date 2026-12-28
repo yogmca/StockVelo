@@ -288,7 +288,7 @@ export default function StrategyTab({ orders = [],
                   h('span', null, c.symbol + (c.quote?.ltp ? ' (₹' + c.quote.ltp.toFixed(2) + ')' : '')),
                   h('span', { style: { color: c.bias === 'BEARISH' ? '#c62828' : '#0f766e', fontSize: 11 } }, c.bias)
                 ),
-                h('div', { style: { color: '#4b5563', fontSize: 11, marginTop: 3 } }, c.headline)
+                c.link ? h('a', { href: c.link, target: '_blank', rel: 'noreferrer', style: { display: 'block', color: '#1d4ed8', textDecoration: 'none', fontSize: 11, marginTop: 3 } }, c.headline) : h('div', { style: { color: '#4b5563', fontSize: 11, marginTop: 3 } }, c.headline)
               )
             )
           )
