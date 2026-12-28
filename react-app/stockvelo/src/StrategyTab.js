@@ -502,7 +502,12 @@ export default function StrategyTab({ orders = [],
       const minExtPct = Number(algoConfig?.extremeMoverPct || 2.5);
       const minVwapGap = Number(algoConfig?.hardStopLossPct || 0.95) * 1.2;
       const minContRank = Number(algoConfig?.minAiSignalScore || 75);
-      const liveBySym = new Map();
+      if (!window.__svLiveSymCache) window.__svLiveSymCache = {};
+      Object.entries(liveTicks || {}).forEach(([tok, tk]) => {
+        const s = String(tk?.symbol || "").toUpperCase().replace(/-EQ$/, "");
+        if (s && Number(tk?.ltp || 0) > 0) window.__svLiveSymCache[s] = { inst: { token: tok, symbol: s }, tick: tk };
+      });
+      const liveBySym = new Map(Object.entries(window.__svLiveSymCache));
       Object.entries(liveTicks || {}).forEach(([tok, tk]) => {
         const s = String(tk?.symbol || "").toUpperCase().replace(/-EQ$/, "");
         if (s) liveBySym.set(s, { inst: { token: tok, symbol: s }, tick: tk });
