@@ -501,7 +501,7 @@ export default function StrategyTab({ orders = [],
       const extremeLogs = [..._allMoversToday.filter((l) => String(l.message || "").includes("EXTREME MOVER:")), ..._auditExtreme].filter((v, idx, arr) => arr.findIndex((a) => a.message === v.message) === idx);
       const minExtPct = Number(algoConfig?.extremeMoverPct || 2.5);
       const minVwapGap = Number(algoConfig?.hardStopLossPct || 0.95) * 1.2;
-      const minContRank = Number(algoConfig?.minAiSignalScore || 75);
+      const minContRank = Math.round(Number(algoConfig?.hardStopLossPct || 0.95) * 75);
       if (!window.__svLiveSymCache) window.__svLiveSymCache = {};
       const earliestBySym = new Map();
       [...extremeLogs].reverse().forEach((el) => {
@@ -555,7 +555,8 @@ export default function StrategyTab({ orders = [],
         const headPts = isLongBreakout ? Math.min(10, headroomPct) : 8;
         const contScore = Math.min(99, Math.round(30 + accelPts + vwapPts + bookPts + headPts));
         const isTopPick = (isLongBreakout || isShortBreakdown) && contScore >= minContRank;
-        const tag = isTopPick ? ("⭐ RANK #" + contScore + " CONTINUATION [Live " + (livePct >= 0 ? "+" : "") + livePct.toFixed(2) + "% | Since Alert " + (postAlertGainPct >= 0 ? "+" : "") + postAlertGainPct.toFixed(2) + "% | VWAP Gap " + (vwapGapPct >= 0 ? "+" : "") + vwapGapPct.toFixed(2) + "% | Book " + (bookImbPct >= 0 ? "+" : "") + Math.round(bookImbPct) + "%] — ") : "";
+        const infoStr = "[Score " + contScore + "/99 | Live " + (livePct >= 0 ? "+" : "") + livePct.toFixed(2) + "% | Since Alert " + (postAlertGainPct >= 0 ? "+" : "") + postAlertGainPct.toFixed(2) + "% | VWAP Gap " + (vwapGapPct >= 0 ? "+" : "") + vwapGapPct.toFixed(2) + "%] — ";
+        const tag = isTopPick ? ("⭐ TOP #" + contScore + " " + infoStr) : infoStr;
         return { ...l, _sym: sym, _contScore: contScore, _isTopPick: isTopPick, message: tag + raw };
       }).sort((a, b) => (b._isTopPick ? 1 : 0) - (a._isTopPick ? 1 : 0) || b._contScore - a._contScore).filter((item, idx, arr) => !item._sym || arr.findIndex((x) => x._sym === item._sym) === idx);
       const activeList = logTab === "EXEC_AI" ? execAiLogs : logTab === "MISSED" ? missedLogs : logTab === "EXTREME" ? scoredExtremeLogs : logTab === "EARLY_915" ? early915Logs : algoLogs;
