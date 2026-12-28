@@ -345,7 +345,17 @@ export default function StrategyTab({ orders = [],
       numInput('Max Consecutive Losses', 'maxConsecutiveLosses', '1'),
       numInput('Min Warmup Bars', 'minWarmupBars', '1'),
       numInput('Parallel Scan Workers (1-16)', 'parallelWorkers', '1'),
-      numInput('MCX Triple Boost (pts)', 'mcxTripleBoost', '1')
+      numInput('MCX Triple Boost (pts)', 'mcxTripleBoost', '1'),
+      h('div', { style: { display: 'flex', flexDirection: 'column', justifyContent: 'center', background: '#f8fafc', padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1' } },
+        h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#0f172a', cursor: 'pointer' } },
+          h('input', {
+            type: 'checkbox',
+            checked: algoConfig.autoBuyEarlySurge !== false,
+            onChange: (e) => setAlgoConfig({ ...algoConfig, autoBuyEarlySurge: e.target.checked }),
+          }),
+          'Auto-Buy Early Surge Movers'
+        )
+      )
     ),
     (() => {
         const validSelected = (algoConfig.selectedTokens || []).filter((t) => instrumentByToken.has(String(t)));
