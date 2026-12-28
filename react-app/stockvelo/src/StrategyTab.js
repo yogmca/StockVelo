@@ -502,7 +502,15 @@ export default function StrategyTab({ orders = [],
       const minExtPct = Number(algoConfig?.extremeMoverPct || 2.5);
       const minVwapGap = Number(algoConfig?.hardStopLossPct || 0.95) * 1.2;
       const minContRank = Number(algoConfig?.minAiSignalScore || 75);
-      const liveBySym = new Map((instruments || []).map((ins) => [String(ins.symbol || "").toUpperCase(), { inst: ins, tick: (liveTicks || {})[String(ins.token)] || {} }]));
+      const liveBySym = new Map();
+      Object.entries(liveTicks || {}).forEach(([tok, tk]) => {
+        const s = String(tk?.symbol || "").toUpperCase().replace(/-EQ$/, "");
+        if (s) liveBySym.set(s, { inst: { token: tok, symbol: s }, tick: tk });
+      });
+      (instruments || []).forEach((ins) => {
+        const s = String(ins.symbol || "").toUpperCase();
+        if (s && !liveBySym.has(s)) liveBySym.set(s, { inst: ins, tick: (liveTicks || {})[String(ins.token)] || {} });
+      });
       const scoredExtremeLogs = extremeLogs.map((l) => {
         const raw = String(l.message || "").replace(/^⭐[^—]+—\s*/, "");
         const sym = raw.split("EXTREME MOVER:")[1]?.trim().split(/\s+/)[0]?.toUpperCase() || "";
