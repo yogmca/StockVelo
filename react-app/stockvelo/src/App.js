@@ -995,7 +995,28 @@ let reservedOpenCount = openPositions.length;
     if (!signal.isExit) {
       if (ind.ltp < 20) { logSkip(token, inst.symbol, "LTP < ₹20"); return; }
       if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) { logSkip(token, inst.symbol, "already in position for non-trend regime"); return; }
-      const _maxSlots=Number(algoConfig.maxOpenPositions||8)+(Number(tradeScore.score)>=85?2:0);if(openPositions.some(p=>String(p.token)===String(token)))return;if (reservedOpenCount >= _maxSlots) { logSkip(token, inst.symbol, "max open positions (" + algoConfig.maxOpenPositions + ") reached"); return; }
+      const _maxSlots=Number(algoConfig.maxOpenPositions||8)+(Number(tradeScore.score)>=85?2:0);if(openPositions.some(p=>String(p.token)===String(token)))return;if (reservedOpenCount >= _maxSlots) {
+          const stagMins = Number(algoConfig.stagnantExitMins ?? 45);
+          const minRotHold = stagMins > 0 ? Math.max(10, Math.round(stagMins / 3)) : 15;
+          const rotMaxMove = Number(algoConfig.hardStopLossPct || 0.95) * 0.25;
+          if (Number(tradeScore.score) >= Math.min(98, Number(algoConfig.minNseScore || 90) + 5)) {
+            const laggard = openPositions.find((op) => {
+              if (!op.netQty || !op.avgPrice) return false;
+              const opLtp = Number(getStockPrice(op.token) || op.ltp || 0);
+              const opMove = op.netQty > 0 ? ((opLtp - op.avgPrice) / op.avgPrice) * 100 : ((op.avgPrice - opLtp) / op.avgPrice) * 100;
+              const opHeld = (Date.now() - Number((window.__svEntryTsByTok || {})[String(op.token)] || Date.now())) / 60000;
+              return opHeld >= minRotHold && opMove < rotMaxMove;
+            });
+            if (laggard) {
+              const lSide = laggard.netQty > 0 ? "SELL" : "BUY";
+              const lQty = Math.abs(Number(laggard.netQty));
+              appendAlgoLog("Smart Slot Rotation: evicting flat laggard " + laggard.symbol + " for high-conviction " + inst.symbol + " (Score " + tradeScore.score + ")", "INFO");
+              executeOrder({ token: laggard.token, side: lSide, quantity: lQty, type: "MARKET", product: laggard.productType || "INTRADAY", price: 0, isAuto: true, symbol: laggard.symbol, tradingSymbol: laggard.tradingSymbol || laggard.symbol, exchange: laggard.exchange || "NSE" });
+            }
+          }
+          logSkip(token, inst.symbol, "max open positions (" + algoConfig.maxOpenPositions + ") reached");
+          return;
+        }
       const deployedCapital = reservedCapital;
       if (deployedCapital + algoConfig.maxCapitalPerTrade > (algoConfig.maxTotalCapital || 75000)) { logSkip(token, inst.symbol, "capital cap exceeded"); return; }
 
@@ -1258,10 +1279,33 @@ let reservedOpenCount = openPositions.length;
         const ltp = Number(getStockPrice(p.token) || 0);
         if (ltp <= 0) return;
         const movePct = p.netQty > 0 ? ((ltp - p.avgPrice) / p.avgPrice) * 100 : ((p.avgPrice - ltp) / p.avgPrice) * 100;
+        if (!window.__svPeakMoveByTok) window.__svPeakMoveByTok = {};
+        if (!window.__svEntryTsByTok) window.__svEntryTsByTok = {};
+        const tokKey = String(p.token);
+        if (!window.__svEntryTsByTok[tokKey]) {
+          const ordMatch = (orders || []).find((o) => String(o.token) === tokKey && (o.status === "EXECUTED" || o.executionPrice > 0));
+          window.__svEntryTsByTok[tokKey] = ordMatch?.timestamp ? new Date(ordMatch.timestamp).getTime() : Date.now();
+        }
+        window.__svPeakMoveByTok[tokKey] = Math.max(Number(window.__svPeakMoveByTok[tokKey] || 0), movePct);
+        const peakPct = Number(window.__svPeakMoveByTok[tokKey] || 0);
+        const heldMins = (Date.now() - Number(window.__svEntryTsByTok[tokKey] || Date.now())) / 60000;
+        const stagLimitMins = Number(algoConfig.stagnantExitMins ?? 45);
+        const stagBandPct = slPct * 0.30;
+        const beTriggerPct = slPct * 0.65;
+        const beFloorPct = Number((slPct * 0.13).toFixed(2));
+        const closeSide = p.netQty > 0 ? "SELL" : "BUY";
+        const closeQty = Math.abs(Number(p.netQty));
         if (movePct <= -slPct) {
-          const closeSide = p.netQty > 0 ? "SELL" : "BUY";
-          const closeQty = Math.abs(Number(p.netQty));
+          delete window.__svPeakMoveByTok[tokKey]; delete window.__svEntryTsByTok[tokKey];
           appendAlgoLog("Global Stop-Loss Guard (" + movePct.toFixed(2) + "% <= -" + slPct + "%): closing " + p.symbol + " (" + closeSide + " " + closeQty + ")", "WARN");
+          executeOrder({ token: p.token, side: closeSide, quantity: closeQty, type: "MARKET", product: p.productType || "INTRADAY", price: 0, isAuto: true, symbol: p.symbol, tradingSymbol: p.tradingSymbol || p.symbol, exchange: p.exchange || "NSE" });
+        } else if (peakPct >= beTriggerPct && movePct <= beFloorPct) {
+          delete window.__svPeakMoveByTok[tokKey]; delete window.__svEntryTsByTok[tokKey];
+          appendAlgoLog("Breakeven Profit Lock (peaked +" + peakPct.toFixed(2) + "%, locked +" + movePct.toFixed(2) + "%): closing " + p.symbol, "INFO");
+          executeOrder({ token: p.token, side: closeSide, quantity: closeQty, type: "MARKET", product: p.productType || "INTRADAY", price: 0, isAuto: true, symbol: p.symbol, tradingSymbol: p.tradingSymbol || p.symbol, exchange: p.exchange || "NSE" });
+        } else if (stagLimitMins > 0 && heldMins >= stagLimitMins && Math.abs(movePct) <= stagBandPct) {
+          delete window.__svPeakMoveByTok[tokKey]; delete window.__svEntryTsByTok[tokKey];
+          appendAlgoLog("Time-Stop Stagnant Exit (" + p.symbol + " held " + Math.round(heldMins) + "m >= " + stagLimitMins + "m within ±" + stagBandPct.toFixed(2) + "%): freeing capital", "INFO");
           executeOrder({ token: p.token, side: closeSide, quantity: closeQty, type: "MARKET", product: p.productType || "INTRADAY", price: 0, isAuto: true, symbol: p.symbol, tradingSymbol: p.tradingSymbol || p.symbol, exchange: p.exchange || "NSE" });
         }
       });
