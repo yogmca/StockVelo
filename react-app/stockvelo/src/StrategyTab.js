@@ -503,9 +503,21 @@ export default function StrategyTab({ orders = [],
       const minVwapGap = Number(algoConfig?.hardStopLossPct || 0.95) * 1.2;
       const minContRank = Number(algoConfig?.minAiSignalScore || 75);
       if (!window.__svLiveSymCache) window.__svLiveSymCache = {};
+      const earliestBySym = new Map();
+      [...extremeLogs].reverse().forEach((el) => {
+        const rm = String(el.message || "").replace(/^⭐[^—]+—\s*/, "");
+        const s = rm.split("EXTREME MOVER:")[1]?.trim().split(/\s+/)[0]?.toUpperCase() || "";
+        const lM = rm.match(/LTP ₹(\d+\.\d+)/);
+        const pM = rm.match(/([+-]?\d+\.\d+)%/);
+        if (s && lM && !earliestBySym.has(s)) earliestBySym.set(s, { ltp: Number(lM[1]), pct: pM ? Number(pM[1]) : 0 });
+        if (s && lM) {
+          const prevC = window.__svLiveSymCache[s]?.tick;
+          if (!prevC || !prevC._isLiveWs) window.__svLiveSymCache[s] = { inst: { symbol: s }, tick: { ltp: Number(lM[1]), pctChange: pM ? Number(pM[1]) : 0 } };
+        }
+      });
       Object.entries(liveTicks || {}).forEach(([tok, tk]) => {
         const s = String(tk?.symbol || "").toUpperCase().replace(/-EQ$/, "");
-        if (s && Number(tk?.ltp || 0) > 0) window.__svLiveSymCache[s] = { inst: { token: tok, symbol: s }, tick: tk };
+        if (s && Number(tk?.ltp || 0) > 0) window.__svLiveSymCache[s] = { inst: { token: tok, symbol: s }, tick: { ...tk, _isLiveWs: true } };
       });
       const liveBySym = new Map(Object.entries(window.__svLiveSymCache));
       Object.entries(liveTicks || {}).forEach(([tok, tk]) => {
@@ -523,7 +535,7 @@ export default function StrategyTab({ orders = [],
         const ltpM = raw.match(/LTP ₹(\d+\.\d+)/);
         const vwapM = raw.match(/VWAP ₹(\d+\.\d+)/);
         const alertPct = pctM ? Number(pctM[1]) : 0;
-        const alertLtp = ltpM ? Number(ltpM[1]) : 0;
+        const alertLtp = earliestBySym.get(sym)?.ltp || (ltpM ? Number(ltpM[1]) : 0);
         const vwap = vwapM ? Number(vwapM[1]) : 0;
         const liveEntry = liveBySym.get(sym);
         const liveLtp = Number(liveEntry?.tick?.ltp || alertLtp);
