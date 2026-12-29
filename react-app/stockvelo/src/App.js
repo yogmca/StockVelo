@@ -1102,7 +1102,7 @@ let reservedOpenCount = openPositions.length;
         inFlightTokensRef.current.delete(token);
         return;
       }
-      exitLockUntilRef.current[token] = Date.now() + 12000;
+      const _dynLockMs = Number(algoConfig.stagnantExitMins || algoConfig.minWarmupBars || 10) * 60000; exitLockUntilRef.current[token] = Date.now() + _dynLockMs; entryLockUntilRef.current[token] = Date.now() + _dynLockMs;
     } else {
       reservedOpenCount += 1;
       reservedCapital += qty * ind.ltp;
