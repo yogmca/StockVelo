@@ -1110,6 +1110,7 @@ let reservedOpenCount = openPositions.length;
 
     appendAlgoLog(finalSig.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + finalSig.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', finalSig.action);
     entryLockUntilRef.current[token] = Date.now() + 60000;
+      entryLockUntilRef.current[token] = Date.now() + (Number(algoConfig.stagnantExitMins || algoConfig.minWarmupBars || 10) * 60000);
       const orderResult = await executeOrder({ token, side: finalSig.action, quantity: qty, price: ind.ltp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", isAuto: true });
     if (orderResult) {
       dailyTradeCountRef.current += 1;
