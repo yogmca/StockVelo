@@ -315,7 +315,7 @@ function App() {
         alert(data.message || "Unable to initialize Angel One OAuth login");
       }
     } catch (err) {
-      alert("Backend unreachable: " + err.message);
+      alert("Backend unreachable: " + (err?.message || String(err)));
     }
   };
 
@@ -354,7 +354,7 @@ function App() {
       setLoginForm({ clientId: "", mpin: "", otp: "" });
       setShowAngelLoginModal(false);
     } catch (err) {
-      alert("Login error: " + err.message);
+      alert("Login error: " + (err?.message || String(err)));
     } finally {
       setLoginBusy(false);
     }
@@ -366,7 +366,7 @@ function App() {
       const data = await res.json();
       if (data.success && data.funds) setLiveFunds(data.funds);
     } catch (err) {
-      console.error("Live funds fetch error:", err.message);
+      console.error("Live funds fetch error:", (err?.message || String(err)));
     }
   }, [angelAuthToken]);
 
@@ -552,8 +552,8 @@ if (isAuto) appendAlgoLog('Rejected ' + side + ' ' + inst.symbol + ': ' + data.m
 else alert('Order Rejected: ' + data.message);
 return false;
 } catch (err) {
-if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + err.message, 'ERROR');
-else alert('Order Error: ' + err.message);
+if (isAuto) appendAlgoLog('Error ' + side + ' ' + inst.symbol + ': ' + (err?.message || String(err)), 'ERROR');
+else alert('Order Error: ' + (err?.message || String(err)));
 return false;
 } finally {  if (!isAuto) setSubmitting(false); }
 }, [instrumentByToken, orders, algoConfig.maxCapitalPerTrade, algoConfig.maxOpenPositions, algoConfig.maxTotalCapital, algoConfig.fnoShortOnly, tradingMode, productType, getStockPrice, appendAlgoLog]);
@@ -783,7 +783,7 @@ let reservedOpenCount = openPositions.length;
         appendAlgoLog("AI Regime: " + regimeData.recommendation.recommendedRegime + " (confidence " + regimeData.recommendation.confidence + "%) — " + regimeData.recommendation.reasoning, "INFO");
       }
     } catch (err) {
-      console.error("AI regime recommendation error:", err.message);
+      console.error("AI regime recommendation error:", (err?.message || String(err)));
     }
   }
   aiRecommendedRegime = aiRegimeRef.current.regime || strategyType;
@@ -1015,7 +1015,7 @@ let reservedOpenCount = openPositions.length;
           }
         }
       } catch (err) {
-        console.error("AI strategy signal error:", err.message);
+        console.error("AI strategy signal error:", (err?.message || String(err)));
         // Continue with original signal if AI fails
       }
     }
@@ -1081,7 +1081,7 @@ let reservedOpenCount = openPositions.length;
           appendAlgoLog("AI Size: " + inst.symbol + " qty=" + qty + " capital=₹" + sizeData.sizing.recommendedCapital, "INFO");
         }
       } catch (err) {
-        console.error("AI position size error:", err.message);
+        console.error("AI position size error:", (err?.message || String(err)));
       }
     }
     if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); return; }
@@ -1145,7 +1145,7 @@ let reservedOpenCount = openPositions.length;
               appendAlgoLog("AI Size: " + inst.symbol + " rev qty=" + revQty + " capital=₹" + sizeData.sizing.recommendedCapital, "INFO");
             }
           } catch (err) {
-            console.error("AI position size error:", err.message);
+            console.error("AI position size error:", (err?.message || String(err)));
           }
           await executeOrder({ token, side: signal.reverseTo, quantity: revQty, isAuto: true });
         }
@@ -1398,7 +1398,7 @@ let reservedOpenCount = openPositions.length;
         appendAlgoLog("Warmed up 50-bar 5m historical candles for " + data.seededCount + " stocks (EMA/RSI/ADX ready)", "INFO");
       }
     } catch (err) {
-      console.error("Candle seed error:", err.message);
+      console.error("Candle seed error:", (err?.message || String(err)));
     }
   }, [angelAuthToken, appendAlgoLog, instrumentByToken]);
 
@@ -1474,7 +1474,7 @@ let reservedOpenCount = openPositions.length;
         return next;
       });
     } catch (err) {
-      console.error("Sector preset load error:", err.message);
+      console.error("Sector preset load error:", (err?.message || String(err)));
     }
   }, [strategyType]);
 
@@ -1537,7 +1537,7 @@ let reservedOpenCount = openPositions.length;
       }));
       appendAlgoLog("SmartAPI Scanner loaded: " + data.candidates.map((c) => c.symbol + (c.quote?.ltp ? " (₹" + c.quote.ltp + ")" : "")).join(", "), "INFO");
     } catch (err) {
-      appendAlgoLog("Scanner error: " + err.message, "ERROR");
+      appendAlgoLog("Scanner error: " + (err?.message || String(err)), "ERROR");
     }
   }, [strategyType, marketSector, isLive, appendAlgoLog]);
 
