@@ -918,6 +918,18 @@ let reservedOpenCount = openPositions.length;
             const extEntry = { id: String(now) + "_" + inst.symbol, time: new Date().toLocaleTimeString(), ts: now, type: pct > 0 ? "BUY" : "SELL", category: "EXTREME", symbol: inst.symbol, message: extMsg };
             localStorage.setItem(key, JSON.stringify([extEntry, ...existing].slice(0, 500)));
             appendAlgoLog(extMsg, pct > 0 ? "BUY" : "SELL");
+              const minVwapGap = Number(algoConfig.hardStopLossPct || 0.95);
+              const minSurgeScore = Number(algoConfig.minNseScore || 70);
+              const maxSurgeCap = Number(algoConfig.maxNseTrendPct || 4) * 2.5;
+              const vwapGapNow = vwapVal > 0 ? ((ltpVal - vwapVal) / vwapVal) * 100 : 0;
+              const bookImbNow = Number(tick?.buySellImbalance || 0);
+              if (algoConfig.autoBuyEarlySurge !== false && !_isMcxInst && pct > 0 && ltpVal > vwapVal && vwapGapNow >= minVwapGap && pct <= maxSurgeCap && Number(tradeScore.longScore || tradeScore.score || 0) >= minSurgeScore && bookImbNow > 0 && !pos) {
+                const surgeQty = Math.floor(Number(algoConfig.maxCapitalPerTrade || 30000) / ltpVal);
+                if (surgeQty >= 1) {
+                  appendAlgoLog("Auto-Buy Early Surge Mover: " + inst.symbol + " (Score " + (tradeScore.longScore || tradeScore.score) + " | +" + pct.toFixed(2) + "% | VWAP Gap +" + vwapGapNow.toFixed(2) + "% | Book +" + Math.round(bookImbNow) + "%)", "BUY");
+                  executeOrder({ token, side: "BUY", quantity: surgeQty, type: "MARKET", price: ltpVal, isAuto: true, product: productType, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || "NSE" });
+                }
+              }
           }
         } catch {}
       }
