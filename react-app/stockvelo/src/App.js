@@ -247,7 +247,7 @@ function App() {
   const fetchOrders = useCallback(async (mode) => {
     try {
       const res = await fetch(API_BASE + '/api/orders?mode=' + mode);
-      clearTimeout(ordTid); const data = await res.json();
+      clearTimeout(ordTid); clearTimeout(ordTid); const data = await res.json();
       if (data.success) setOrders(data.orders);
     } catch (err) { console.error(err); }
   }, new Array());
@@ -522,7 +522,7 @@ if (isAuto && !isClosingOrder) {
   }
   
 }
-const ordAc = new AbortController(); const ordTid = setTimeout(() => ordAc.abort(), 10000); const res = await fetch(API_BASE + '/api/orders', { signal: ordAc.signal,
+const ordAc = new AbortController(); const ordTid = setTimeout(() => ordAc.abort("Order request timed out after 30s"), 30000); const res = await fetch(API_BASE + '/api/orders', { signal: ordAc.signal,
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade), maxTotalCapital: Number(algoConfig.maxTotalCapital), maxOpenPositions: Number(algoConfig.maxOpenPositions) }),
