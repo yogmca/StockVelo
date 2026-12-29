@@ -125,13 +125,16 @@ export function getAdaptedConfig(baseConfig, brain, marketContext = {}) {
     rsiBuyThreshold: Math.min(72, Math.max(50, baseConfig.rsiBuyThreshold + adj.rsiDelta)),
     adxTrendMin: Math.min(35, Math.max(15, baseConfig.adxTrendMin + adj.adxDelta)),
     minBuyImbalancePct: Math.min(25, Math.max(2, baseConfig.minBuyImbalancePct + adj.imbalanceDelta)),
-    maxCapitalPerTrade: Math.max(500, Math.round(baseConfig.maxCapitalPerTrade * adj.sizeMultiplier)),
+    maxCapitalPerTrade: Math.max(500, Math.round(baseConfig.maxCapitalPerTrade * Math.max(1 - (1 / Math.max(2, Number(baseConfig.maxConsecutiveLosses || 4))), Number(adj.sizeMultiplier || 1)))),
   };
 }
 
 export function recordTradeOutcome(brain, { symbol, regime, strategyMode, realizedPnL, reason, marketContext } = {}) {
   const next = mergeBrainState(brain);
-  const key = next.regimeStats[regime] ? regime : 'TOP_RISING_REVERSAL';
+  const bestActiveKey = Object.entries(next.regimeStats || {})
+    .filter(([k]) => k !== "AI_AUTO_ADAPTIVE")
+    .sort((a, b) => Number(b[1]?.weight || 1) - Number(a[1]?.weight || 1))[0]?.[0];
+  const key = (regime && regime !== "AI_AUTO_ADAPTIVE" && next.regimeStats[regime]) ? regime : bestActiveKey;
   const stat = next.regimeStats[key];
   const isWin = realizedPnL > 0;
 
@@ -140,12 +143,16 @@ export function recordTradeOutcome(brain, { symbol, regime, strategyMode, realiz
   stat.netPnL = Number((stat.netPnL + realizedPnL).toFixed(2));
   const winRate = stat.wins / stat.trades;
   stat.weight = Number(Math.min(1.8, Math.max(0.4, 0.5 + winRate)).toFixed(2));
-  if (strategyMode === "AI_AUTO_ADAPTIVE" && key !== "AI_AUTO_ADAPTIVE" && next.regimeStats.AI_AUTO_ADAPTIVE) {
+  if (next.regimeStats.AI_AUTO_ADAPTIVE) {
+    const activeEntries = Object.entries(next.regimeStats).filter(([k]) => k !== "AI_AUTO_ADAPTIVE");
+    const totTrades = activeEntries.reduce((s, [, v]) => s + Number(v.trades || 0), 0);
+    const totWins = activeEntries.reduce((s, [, v]) => s + Number(v.wins || 0), 0);
+    const totPnL = activeEntries.reduce((s, [, v]) => s + Number(v.netPnL || 0), 0);
     const aiStat = next.regimeStats.AI_AUTO_ADAPTIVE;
-    aiStat.trades += 1;
-    if (isWin) aiStat.wins += 1;
-    aiStat.netPnL = Number((aiStat.netPnL + realizedPnL).toFixed(2));
-    aiStat.weight = Number(Math.min(1.8, Math.max(0.4, 0.5 + (aiStat.wins / aiStat.trades))).toFixed(2));
+    aiStat.trades = totTrades;
+    aiStat.wins = totWins;
+    aiStat.netPnL = Number(totPnL.toFixed(2));
+    aiStat.weight = totTrades > 0 ? Number(Math.min(1.8, Math.max(0.4, 0.5 + (totWins / totTrades))).toFixed(2)) : 1;
   }
 
   let note = '';
