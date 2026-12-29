@@ -937,7 +937,7 @@ let reservedOpenCount = openPositions.length;
         return;
       }
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
-    const signal = evaluateStrategySignal({ strategyType: strategyType === "AI_AUTO_ADAPTIVE" ? "VWAP_PULLBACK" : strategyType, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
+    const signal = evaluateStrategySignal({ strategyType: strategyType === "AI_AUTO_ADAPTIVE" ? chosenRegime : strategyType, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
     if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
       if (!signal.isExit && !pos) {
         if ((entryLockUntilRef.current[token] || 0) > Date.now()) { return; }
