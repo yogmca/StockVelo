@@ -528,7 +528,26 @@ headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade || 25000), maxTotalCapital: Number(algoConfig.maxTotalCapital || 150000), maxOpenPositions: Number(algoConfig.maxOpenPositions || 6) }),
 });
 const data = await res.json();
-if (data.success) { setOrders((prev) => [data.order, ...prev]); appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2), side); return true; }
+if (data.success) {
+    setOrders((prev) => [data.order, ...prev]);
+    if (typeof setPositions === "function") {
+      setPositions((prev) => {
+        const list = Array.isArray(prev) ? [...prev] : [];
+        const idx = list.findIndex((p) => String(p.token) === String(token) && (p.productType || "INTRADAY") === product);
+        const signedQty = side.toUpperCase() === "BUY" ? Number(quantity) : -Number(quantity);
+        if (idx >= 0) {
+          const nextQty = Number(list[idx].netQty || 0) + signedQty;
+          if (nextQty === 0) list.splice(idx, 1);
+          else list[idx] = { ...list[idx], netQty: nextQty };
+        } else if (signedQty !== 0) {
+          list.unshift({ token: String(token), symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || "NSE", productType: product, netQty: signedQty, avgPrice: currentLtp, ltp: currentLtp });
+        }
+        return list;
+      });
+    }
+    appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2), side);
+    return true;
+  }
 if (isAuto) appendAlgoLog('Rejected ' + side + ' ' + inst.symbol + ': ' + data.message, 'ERROR');
 else alert('Order Rejected: ' + data.message);
 return false;
