@@ -834,7 +834,8 @@ let reservedOpenCount = openPositions.length;
         inFlightTokensRef.current.add(_slTok);
         exitLockUntilRef.current[_slTok] = Date.now() + 15000;
         stoppedOutTodayRef.current.add(_slTok);
-        inFlightTokensRef.current.add(token);
+        if (!finalSig.isExit && !pos) { const _preLock = Number(algoConfig.stagnantExitMins || algoConfig.minWarmupBars || 10) * 60000; entryLockUntilRef.current[token] = Date.now() + _preLock; }
+      inFlightTokensRef.current.add(token);
         const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
         const exitQty = Math.abs(pos.netQty);
         appendAlgoLog("EMERGENCY STOP-LOSS: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (loss -" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
@@ -1006,11 +1007,11 @@ let reservedOpenCount = openPositions.length;
             if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW" || _aiSc < _minAiSc) {
               if (_aiSc < _minAiSc && signalData.signal.action !== "NO_TRADE" && signalData.signal.confidence !== "LOW") {
                 appendAlgoLog("AI Score Reject: " + inst.symbol + " (AI score=" + _aiSc + " < Min AI Score " + _minAiSc + ")", "INFO");
-                cooldownUntilRef.current[token] = Date.now() + 30000;
+                entryLockUntilRef.current[token] = 0; cooldownUntilRef.current[token] = Date.now() + 30000;
                 return;
               }
             appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.signal.reasons || []).join(", "), "INFO");
-            cooldownUntilRef.current[token] = Date.now() + 30000;
+            entryLockUntilRef.current[token] = 0; cooldownUntilRef.current[token] = Date.now() + 30000;
             return;
           }
           const vetoNote = signalData.signal.llmVeto ? " | " + signalData.signal.llmVeto.provider + ": " + signalData.signal.llmVeto.reason : "";
