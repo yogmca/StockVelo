@@ -938,11 +938,12 @@ let reservedOpenCount = openPositions.length;
       }
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
     const signal = evaluateStrategySignal({ strategyType: strategyType === "AI_AUTO_ADAPTIVE" ? chosenRegime : strategyType, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
-    if (!signal) { logSkip(token, inst.symbol, "no strategy signal"); return; }
-      if (!signal.isExit && !pos) {
+      let _synSig = signal; if (!_synSig && !pos && Number(tradeScore.score) >= _minRequiredScore) { const _imb = Number(tick?.buySellImbalance || 0); if (tradeScore.direction === "LONG" && ind.ltp > ind.vwap && ind.ema20 >= ind.ema50 && _imb > 0) _synSig = { action: "BUY", isExit: false, reason: "Momentum Continuation (Score " + tradeScore.score + " | >VWAP | Book +" + Math.round(_imb) + "%)" }; else if (tradeScore.direction === "SHORT" && Boolean(algoConfig.allowShortSell) && productType === "INTRADAY" && ind.ltp < ind.vwap && ind.ema20 <= ind.ema50 && _imb < 0) _synSig = { action: "SELL", isExit: false, reason: "Breakdown Continuation (Score " + tradeScore.score + " | <VWAP | Book " + Math.round(_imb) + "%)" }; }
+    const finalSig = _synSig; if (!finalSig) { logSkip(token, inst.symbol, "no strategy signal"); return; }
+      if (!finalSig.isExit && !pos) {
         if ((entryLockUntilRef.current[token] || 0) > Date.now()) { return; }
-        if (signal.action === "BUY" && Number(tradeScore.longScore) < _minRequiredScore) { logSkip(token, inst.symbol, "long institutional score reject (L:" + tradeScore.longScore + " < " + _minRequiredScore + ")"); return; }
-        if (signal.action === "SELL" && Number(tradeScore.shortScore) < _minRequiredScore) { logSkip(token, inst.symbol, "short institutional score reject (S:" + tradeScore.shortScore + " < " + _minRequiredScore + ")"); return; }
+        if (finalSig.action === "BUY" && Number(tradeScore.longScore) < _minRequiredScore) { logSkip(token, inst.symbol, "long institutional score reject (L:" + tradeScore.longScore + " < " + _minRequiredScore + ")"); return; }
+        if (finalSig.action === "SELL" && Number(tradeScore.shortScore) < _minRequiredScore) { logSkip(token, inst.symbol, "short institutional score reject (S:" + tradeScore.shortScore + " < " + _minRequiredScore + ")"); return; }
       }
 
     // ===== Set in-flight & cooldown BEFORE async AI calls to block concurrent ticks ====
@@ -950,7 +951,7 @@ let reservedOpenCount = openPositions.length;
     cooldownUntilRef.current[token] = Date.now() + 8000;
 
     // ===== AI: Strategy signal confirmation — skip if AI says NO_TRADE ====
-        if (signal.action && signal.action !== "EXIT") {
+        if (finalSig.action && finalSig.action !== "EXIT") {
       try {
         const histLen = (priceHistoryRef.current[token] || []).length;
         const hasEnoughCandles = histLen >= 15;
@@ -958,7 +959,7 @@ let reservedOpenCount = openPositions.length;
           return;
         }
         const isBearishLongBlocked = (() => {
-          if (productType !== "INTRADAY" || liveMarketRegime !== "BEARISH" || signal.action !== "BUY" || signal.isExit) return false;
+          if (productType !== "INTRADAY" || liveMarketRegime !== "BEARISH" || finalSig.action !== "BUY" || finalSig.isExit) return false;
           const stkPct = Number(tick?.pctChange ?? (ind.vwap > 0 ? ((ind.ltp - ind.vwap) / ind.vwap) * 100 : 0));
           const stkImb = Number(tick?.buySellImbalance ?? 0);
           const hasRelativeStrength =
@@ -980,7 +981,7 @@ let reservedOpenCount = openPositions.length;
           body: JSON.stringify({
             symbol: inst.symbol,
             regime: (strategyType === "AI_AUTO_ADAPTIVE" ? "VWAP_PULLBACK" : chosenRegime),
-            side: signal.action,
+            side: finalSig.action,
             ltp: ind.ltp,
             marketRegime: liveMarketRegime,
             rsi14: ind.rsi14,
@@ -993,13 +994,13 @@ let reservedOpenCount = openPositions.length;
         if (signalData.success && signalData.signal) {
           const _aiSc = Number(signalData.signal.score ?? 0);
             const _minAiSc = Number(algoConfig.minAiSignalScore ?? 75);
-            if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW" || _aiSc < _minAiSc) {
-              if (_aiSc < _minAiSc && signalData.signal.action !== "NO_TRADE" && signalData.signal.confidence !== "LOW") {
+            if (signalData.finalSig.action === "NO_TRADE" || signalData.signal.confidence === "LOW" || _aiSc < _minAiSc) {
+              if (_aiSc < _minAiSc && signalData.finalSig.action !== "NO_TRADE" && signalData.signal.confidence !== "LOW") {
                 appendAlgoLog("AI Score Reject: " + inst.symbol + " (AI score=" + _aiSc + " < Min AI Score " + _minAiSc + ")", "INFO");
                 cooldownUntilRef.current[token] = Date.now() + 30000;
                 return;
               }
-            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.signal.reasons || []).join(", "), "INFO");
+            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.finalSig.reasons || []).join(", "), "INFO");
             cooldownUntilRef.current[token] = Date.now() + 30000;
             return;
           }
@@ -1019,7 +1020,7 @@ let reservedOpenCount = openPositions.length;
       }
     }
 
-    if (!signal.isExit) {
+    if (!finalSig.isExit) {
       if (ind.ltp < 20) { logSkip(token, inst.symbol, "LTP < ₹20"); return; }
       if (chosenRegime !== 'TREND_FOLLOWER' && openPositions.some((p) => String(p.token) === String(token))) { logSkip(token, inst.symbol, "already in position for non-trend regime"); return; }
       const _maxSlots=Number(algoConfig.maxOpenPositions||8)+(Number(tradeScore.score)>=85?2:0);if(openPositions.some(p=>String(p.token)===String(token)))return;if (reservedOpenCount >= _maxSlots) {
@@ -1057,9 +1058,9 @@ let reservedOpenCount = openPositions.length;
         }
       }
 
-    let qty = signal.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
+    let qty = finalSig.isExit ? Math.abs(pos.netQty) : Math.floor(algoConfig.maxCapitalPerTrade / ind.ltp);
     // ===== AI: Position sizing — ATR-based risk model ====
-    if (!signal.isExit) {
+    if (!finalSig.isExit) {
       try {
         const sizeRes = await fetch(API_BASE + "/api/ai/position-size", {
           method: "POST",
@@ -1084,7 +1085,7 @@ let reservedOpenCount = openPositions.length;
       }
     }
     if (qty < 1) { logSkip(token, inst.symbol, "qty < 1 (calculated qty=" + qty + ")"); return; }
-    if (signal.isExit) {
+    if (finalSig.isExit) {
       if ((exitLockUntilRef.current[token] || 0) > Date.now()) {
         inFlightTokensRef.current.delete(token);
         return;
@@ -1095,8 +1096,8 @@ let reservedOpenCount = openPositions.length;
       reservedCapital += qty * ind.ltp;
     }
 
-    appendAlgoLog(signal.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + signal.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', signal.action);
-    const orderResult = await executeOrder({ token, side: signal.action, quantity: qty, price: ind.ltp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", isAuto: true });
+    appendAlgoLog(finalSig.action + ' ' + qty + ' ' + inst.symbol + ' @ ₹' + ind.ltp.toFixed(2) + ' — ' + finalSig.reason + ' [Score: ' + tradeScore.score + '/' + tradeScore.confidence + ']', finalSig.action);
+    const orderResult = await executeOrder({ token, side: finalSig.action, quantity: qty, price: ind.ltp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", isAuto: true });
     if (orderResult) {
       dailyTradeCountRef.current += 1;
     } else {
@@ -1105,13 +1106,13 @@ let reservedOpenCount = openPositions.length;
       return;
     }
 
-    if (!signal.isExit) {
+    if (!finalSig.isExit) {
       activeRegimeByTokenRef.current[token] = chosenRegime;
     }
 
-      if (signal.isExit) {
+      if (finalSig.isExit) {
         const realized = pos.netQty > 0 ? (ind.ltp - pos.avgPrice) * Math.abs(pos.netQty) : (pos.avgPrice - ind.ltp) * Math.abs(pos.netQty);
-        setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: signal.reason, marketContext }));
+        setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { symbol: inst.symbol, regime: chosenRegime, realizedPnL: realized, reason: finalSig.reason, marketContext }));
         if (realized < 0) {
           consecutiveLossRef.current += 1; lastConsecutiveLossAtRef.current = Date.now();
           appendAlgoLog("Loss #" + consecutiveLossRef.current + " on " + inst.symbol + " (₹" + realized.toFixed(2) + ")", "WARN");
