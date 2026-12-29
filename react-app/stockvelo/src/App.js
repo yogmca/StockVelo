@@ -985,7 +985,14 @@ let reservedOpenCount = openPositions.length;
             return;
           }
           const vetoNote = signalData.signal.llmVeto ? " | " + signalData.signal.llmVeto.provider + ": " + signalData.signal.llmVeto.reason : "";
-            appendAlgoLog("AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence + vetoNote, "INFO");
+          const confirmMsg = "AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence + vetoNote;
+          cooldownUntilRef.current[token] = Date.now() + 60000;
+          if (!window.__lastAiConfirmMap) window.__lastAiConfirmMap = {};
+          const prevConfirm = window.__lastAiConfirmMap[token];
+          if (!prevConfirm || prevConfirm.msg !== confirmMsg || (Date.now() - prevConfirm.ts) >= 300000) {
+            window.__lastAiConfirmMap[token] = { msg: confirmMsg, ts: Date.now() };
+            appendAlgoLog(confirmMsg, "INFO");
+          }
         }
       } catch (err) {
         console.error("AI strategy signal error:", err.message);
