@@ -299,8 +299,9 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
     if (rsi14 >= 70) { shortScore += 22; shortReasons.push("Overbought RSI " + rsi14.toFixed(0)); }
     else if (rsi14 >= 62) { shortScore += 12; shortReasons.push("Near-overbought RSI"); }
     if (adx14 < 20) { longScore += 6; shortScore += 6; }
-  } else {
-    if (ltp > vwap && vwapSpreadPct >= 0.2 && vwapSpreadPct <= 1.8) { longScore += 16; longReasons.push("Clean above VWAP +" + vwapSpreadPct.toFixed(1) + "%"); }
+  }
+    {
+      if (ltp > vwap && vwapSpreadPct >= 0.2 && vwapSpreadPct <= 1.8) { longScore += 16; longReasons.push("Clean above VWAP +" + vwapSpreadPct.toFixed(1) + "%"); }
     else if (vwapSpreadPct > 2.2) { longScore -= 10; shortScore += 10; shortReasons.push("Extended +" + vwapSpreadPct.toFixed(1) + "% vs VWAP"); }
     if (ltp > ema20 && emaAlignment === 1) { longScore += 10; longReasons.push("Bullish EMA"); }
 
