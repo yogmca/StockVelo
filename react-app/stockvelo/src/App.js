@@ -432,11 +432,12 @@ function App() {
 
   const addSearchedInstrument = (item) => {
     if (!item) return;
-    if (!instrumentByToken.has(item.token)) {
-      const updated = [{ token: item.token, symbol: item.symbol, tradingSymbol: item.tradingSymbol, name: item.name, fallbackPrice: 0, tradable: item.tradable !== false }, ...instruments];
-      setInstruments(updated);
-      syncWatchlistWithBackend(updated);
-    }
+    const existingItem = instrumentByToken.get(item.token);
+    const pinnedItem = existingItem || { token: item.token, symbol: item.symbol, tradingSymbol: item.tradingSymbol, name: item.name, fallbackPrice: 0, tradable: item.tradable !== false };
+    const updated = [pinnedItem, ...instruments.filter((i) => String(i.token) !== String(item.token))];
+    setInstruments(updated);
+    if (!existingItem) syncWatchlistWithBackend(updated);
+    if (scrollContainerRef?.current) scrollContainerRef.current.scrollTop = 0;
     if (item.tradable !== false) setSelectedToken(item.token);
     setSearchQuery(''); setSearchResults(new Array()); setShowDropdown(false);
   };

@@ -29,7 +29,7 @@ function SectorQuickBar({ marketSector, setMarketSector, loadSectorPresets }) {
 }
 
 export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps, marketSector, setMarketSector, loadSectorPresets }) {
-  const _q = String(searchProps?.searchTerm || searchProps?.query || searchProps?.value || "").trim().toUpperCase();
+  const _q = String(searchProps?.searchQuery || searchProps?.searchTerm || searchProps?.query || searchProps?.value || "").trim().toUpperCase();
   const _displayList = _q ? [...instruments.filter((x) => String(x.symbol || "").toUpperCase().includes(_q))].sort((a, b) => { const sa = String(a.symbol || "").toUpperCase(), sb = String(b.symbol || "").toUpperCase(); if (sa === _q && sb !== _q) return -1; if (sb === _q && sa !== _q) return 1; if (sa.startsWith(_q) && !sb.startsWith(_q)) return -1; if (sb.startsWith(_q) && !sa.startsWith(_q)) return 1; return sa.localeCompare(sb); }).slice(0, 30) : visibleInstruments;
   return h('div', null,
     h(SectorQuickBar, { marketSector, setMarketSector, loadSectorPresets }),
