@@ -329,7 +329,7 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
   if (relStrength <= -0.5) { shortScore += 10; shortReasons.push("Underperforming NIFTY " + relStrength.toFixed(1) + "%"); }
 
   const isMcxSym=/^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(tick?.symbol||""));const maxDayTrendPct=isMcxSym?Number(config.maxMcxTrendPct):Number(config.maxNseTrendPct);const estDailyRangePct=atrPct>0?Math.max(maxDayTrendPct,atrPct*4.5):maxDayTrendPct;const isDailyTrendExhausted=String(productType||"INTRADAY").toUpperCase()==="INTRADAY"&&strategyType!=="MEAN_REVERSION"&&(Math.abs(pctChange)>=maxDayTrendPct);if(isDailyTrendExhausted){if(pctChange>0){longScore-=25;longReasons.push("Max day trend reached +"+pctChange.toFixed(1)+"%");}if(pctChange<0){shortScore-=25;shortReasons.push("Max day drop reached "+pctChange.toFixed(1)+"%");}}
-  if(isMcxSym&&(Number(tick?.volume||0)>0||Math.abs(imbalance)>=25)){longScore+=12;shortScore+=12;longReasons.push("MCX liquidity");shortReasons.push("MCX liquidity");}
+  if(!isMcxSym&&Number(tick?.volume||0)>0){longScore+=14;shortScore+=14;}if(isMcxSym&&(Number(tick?.volume||0)>0||Math.abs(imbalance)>=25)){longScore+=12;shortScore+=12;longReasons.push("MCX liquidity");shortReasons.push("MCX liquidity");}
   const mcxTriplePts = Math.max(0, Number(config.mcxTripleBoost ?? 6));
   if (isMcxSym && mcxTriplePts > 0 && ltp < vwap && ema20 < ema50 && rangePos <= 0.15) { shortScore += mcxTriplePts; shortReasons.push("MCX triple alignment +" + mcxTriplePts); }
   if (isMcxSym && mcxTriplePts > 0 && ltp > vwap && ema20 > ema50 && rangePos >= 0.85) { longScore += mcxTriplePts; longReasons.push("MCX triple alignment +" + mcxTriplePts); }
