@@ -89,7 +89,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
     const profitPct = ((ltp - pos.avgPrice) / pos.avgPrice) * 100;
     const atrTrailStop = peakPrice - atr14 * config.atrMultiplier;
     if (profitPct >= config.targetProfitPct) return { action: 'SELL', isExit: true, reason: 'Long Target Profit (+' + profitPct.toFixed(2) + '%)' };
-    if (strategyType === 'MEAN_REVERSION' && ltp >= bb.middle && profitPct > 0.2) return { action: 'SELL', isExit: true, reason: 'Mean Reversion Target hit' };
+    if (strategyType === 'MEAN_REVERSION' && ltp >= bb.middle && profitPct >= (config.targetProfitPct * 0.4)) return { action: 'SELL', isExit: true, reason: 'Mean Reversion Target hit' };
     if (strategyType === 'VWAP_PULLBACK' && ltp < vwap && profitPct > 0.15) return { action: 'SELL', isExit: true, reason: 'Opposite VWAP close' };
     if ((strategyType === 'ORB' || strategyType === 'TOP_RISING_REVERSAL') && peakPrice > pos.avgPrice && ltp <= atrTrailStop) return { action: 'SELL', isExit: true, reason: 'ATR Trailing Stop hit' };
     if (profitPct <= -config.hardStopLossPct) return { action: 'SELL', isExit: true, reverseTo: (strategyType === 'TOP_RISING_REVERSAL' && canShort) ? 'SELL' : null, reason: 'Long Reversal Stop (' + profitPct.toFixed(2) + '%)' };
@@ -115,7 +115,7 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
   if (netQty < 0) {
     const profitPct = ((pos.avgPrice - ltp) / pos.avgPrice) * 100;
     if (profitPct >= config.targetProfitPct) return { action: 'BUY', isExit: true, reason: 'Short Target Profit (+' + profitPct.toFixed(2) + '%)' };
-    if (strategyType === 'MEAN_REVERSION' && ltp <= bb.middle && profitPct > 0.2) return { action: 'BUY', isExit: true, reason: 'Short Mean Reversion Target hit' };
+    if (strategyType === 'MEAN_REVERSION' && ltp <= bb.middle && profitPct >= (config.targetProfitPct * 0.4)) return { action: 'BUY', isExit: true, reason: 'Short Mean Reversion Target hit' };
     if (profitPct <= -config.hardStopLossPct) return { action: 'BUY', isExit: true, reason: 'Short Stop-Loss (' + profitPct.toFixed(2) + '%)' };
     return null;
   }

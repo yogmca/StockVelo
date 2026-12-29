@@ -989,7 +989,7 @@ let reservedOpenCount = openPositions.length;
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             symbol: inst.symbol,
-            regime: (strategyType === "AI_AUTO_ADAPTIVE" ? "VWAP_PULLBACK" : chosenRegime),
+            regime: chosenRegime,
             side: finalSig.action,
             ltp: ind.ltp,
             marketRegime: liveMarketRegime,
@@ -1003,13 +1003,13 @@ let reservedOpenCount = openPositions.length;
         if (signalData.success && signalData.signal) {
           const _aiSc = Number(signalData.signal.score ?? 0);
             const _minAiSc = Number(algoConfig.minAiSignalScore ?? 75);
-            if (signalData.finalSig.action === "NO_TRADE" || signalData.signal.confidence === "LOW" || _aiSc < _minAiSc) {
-              if (_aiSc < _minAiSc && signalData.finalSig.action !== "NO_TRADE" && signalData.signal.confidence !== "LOW") {
+            if (signalData.signal.action === "NO_TRADE" || signalData.signal.confidence === "LOW" || _aiSc < _minAiSc) {
+              if (_aiSc < _minAiSc && signalData.signal.action !== "NO_TRADE" && signalData.signal.confidence !== "LOW") {
                 appendAlgoLog("AI Score Reject: " + inst.symbol + " (AI score=" + _aiSc + " < Min AI Score " + _minAiSc + ")", "INFO");
                 cooldownUntilRef.current[token] = Date.now() + 30000;
                 return;
               }
-            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.finalSig.reasons || []).join(", "), "INFO");
+            appendAlgoLog("AI Signal Reject: " + inst.symbol + " — " + (signalData.signal.reasons || []).join(", "), "INFO");
             cooldownUntilRef.current[token] = Date.now() + 30000;
             return;
           }
@@ -1025,7 +1025,7 @@ let reservedOpenCount = openPositions.length;
         }
       } catch (err) {
         console.error("AI strategy signal error:", (err?.message || String(err)));
-        // Continue with original signal if AI fails
+        appendAlgoLog("AI Signal Gate Error (" + inst.symbol + "): " + (err?.message || String(err)), "WARN"); return;
       }
     }
 
