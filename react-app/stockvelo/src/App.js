@@ -923,7 +923,7 @@ let reservedOpenCount = openPositions.length;
               const maxSurgeCap = Number(algoConfig.maxNseTrendPct || 4) * 2.5;
               const vwapGapNow = vwapVal > 0 ? ((ltpVal - vwapVal) / vwapVal) * 100 : 0;
               const bookImbNow = Number(tick?.buySellImbalance || 0);
-              if (algoConfig.autoBuyEarlySurge !== false && !_isMcxInst && pct > 0 && ltpVal > vwapVal && vwapGapNow >= minVwapGap && pct <= maxSurgeCap && Number(tradeScore.longScore || tradeScore.score || 0) >= minSurgeScore && bookImbNow > 0 && !pos) {
+              if (algoConfig.autoBuyEarlySurge !== false && !_isMcxInst && pct > 0 && ltpVal > vwapVal && vwapGapNow >= minVwapGap && pct <= maxSurgeCap && (Number(tradeScore.longScore || tradeScore.score || 0) + (tradeScore.isDailyTrendExhausted ? 25 : 0)) >= minSurgeScore && bookImbNow > 0 && !pos) {
                 const surgeQty = Math.floor(Number(algoConfig.maxCapitalPerTrade || 30000) / ltpVal);
                 if (surgeQty >= 1) {
                   appendAlgoLog("Auto-Buy Early Surge Mover: " + inst.symbol + " (Score " + (tradeScore.longScore || tradeScore.score) + " | +" + pct.toFixed(2) + "% | VWAP Gap +" + vwapGapNow.toFixed(2) + "% | Book +" + Math.round(bookImbNow) + "%)", "BUY");
