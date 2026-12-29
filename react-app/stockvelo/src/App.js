@@ -1611,7 +1611,7 @@ let reservedOpenCount = openPositions.length;
           ? ((pos.avgPrice - curLtp) / pos.avgPrice) * 100
           : ((curLtp - pos.avgPrice) / pos.avgPrice) * 100;
         if (lossPct >= hardSlPct) {
-          inFlightTokensRef.current.add(tok);
+          if ((exitLockUntilRef.current[tok] || 0) > Date.now()) return; const _wdLock = Number(algoConfig.stagnantExitMins || algoConfig.minWarmupBars || 10) * 60000; exitLockUntilRef.current[tok] = Date.now() + _wdLock; entryLockUntilRef.current[tok] = Date.now() + _wdLock; inFlightTokensRef.current.add(tok);
           const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
           const exitQty = Math.abs(pos.netQty);
           appendAlgoLog("WATCHDOG HARD STOP-LOSS: " + exitSide + " " + exitQty + " " + pos.symbol + " @ ₹" + curLtp.toFixed(2) + " (-" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
