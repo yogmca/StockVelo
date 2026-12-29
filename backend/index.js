@@ -379,16 +379,20 @@ app.post('/api/orders', async (req, res) => {
     };
 
     const clientId = req.headers['x-client-id'] || req.body?.clientId || process.env.ANGEL_CLIENT_ID || 'default_user';
-    const savedPos = await syncUserPositionOnOrder({
-      clientId, mode, exchange, symbol, tradingSymbol, token, side, productType, quantity, executionPrice: orderDoc.executionPrice
-    });
-
     if (dbConnected) {
-      const saved = await Order.create(orderDoc);
-      return res.status(201).json({ success: true, order: saved, position: savedPos });
-    }
+        const memFast = { _id: String(Date.now()) + "_" + Math.random().toString(36).slice(2, 6), ...orderDoc };
+        memoryOrders.unshift(memFast);
+        if (typeof releaseLock === "function") releaseLock();
+        Order.create(orderDoc)
+          .then(() => syncUserPositionOnOrder({ clientId, mode, exchange, symbol, tradingSymbol, token, side, productType, quantity, executionPrice: orderDoc.executionPrice }))
+          .catch((err) => console.error("[Async Order DB Sync]", err.message));
+        return res.status(201).json({ success: true, order: memFast });
+      }
+      const savedPos = await syncUserPositionOnOrder({
+        clientId, mode, exchange, symbol, tradingSymbol, token, side, productType, quantity, executionPrice: orderDoc.executionPrice
+      });
 
-    const memOrder = { _id: String(Date.now()), ...orderDoc };
+      const memOrder = { _id: String(Date.now()), ...orderDoc };
     memoryOrders.unshift(memOrder);
     res.status(201).json({ success: true, order: memOrder, position: savedPos });
   } catch (error) {
