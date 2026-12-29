@@ -966,10 +966,7 @@ let reservedOpenCount = openPositions.length;
         if (finalSig.action && finalSig.action !== "EXIT") {
       try {
         const histLen = (priceHistoryRef.current[token] || []).length;
-        const hasEnoughCandles = histLen >= 15;
-        if (!hasEnoughCandles) {
-          return;
-        }
+        // Always evaluate Ollama AI Signal gate on every entry regardless of candle warmup count
         const isBearishLongBlocked = (() => {
           if (productType !== "INTRADAY" || liveMarketRegime !== "BEARISH" || finalSig.action !== "BUY" || finalSig.isExit) return false;
           const stkPct = Number(tick?.pctChange ?? (ind.vwap > 0 ? ((ind.ltp - ind.vwap) / ind.vwap) * 100 : 0));
