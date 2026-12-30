@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { computeIndicators, evaluateStrategySignal, scoreTradeSetup } from "./strategyEngine";
 const h = React.createElement;
 const top5HoldMap = {};
-export default function QueueTab({ instruments, liveTicks, priceHistoryRef, openPositions, algoConfig, productType, strategyType, aiBrain }) {
+export default function QueueTab({ marketSector, instruments, liveTicks, priceHistoryRef, openPositions, algoConfig, productType, strategyType, aiBrain }) {
   const niftyPct = Number((liveTicks["99926000"] || {}).pctChange || 0);
   const readyQueue = useMemo(() => {
     const openSet = new Set((openPositions || []).map((p) => String(p.token)));
