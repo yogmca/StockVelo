@@ -378,17 +378,34 @@ function App() {
 
   useEffect(() => {
     const q = searchQuery.trim();
-    if (!q) { setSearchResults(new Array()); return; }
+    if (!q) { setSearchResults(new Array()); setSearching(false); return; }
+    const uq = q.toUpperCase();
+    const localMatches = (instruments || [])
+      .filter((x) => String(x.symbol || "").toUpperCase().includes(uq) || String(x.name || "").toUpperCase().includes(uq))
+      .slice(0, 20);
+    if (localMatches.length > 0) {
+      setSearchResults(localMatches);
+      setShowDropdown(true);
+    }
+    const ac = new AbortController();
+    const tid = setTimeout(() => ac.abort(), 2500);
     const timer = setTimeout(() => {
-      setSearching(true);
-      fetch(API_BASE + '/api/instruments/search?sector=ALL&q=' + encodeURIComponent(q))
+      setSearching(localMatches.length === 0);
+      fetch(API_BASE + '/api/instruments/search?sector=ALL&q=' + encodeURIComponent(q), { signal: ac.signal })
         .then((res) => res.json())
-        .then((data) => { if (data.success) { setSearchResults(data.results); setShowDropdown(true); } })
-        .catch(console.error)
-        .finally(() => setSearching(false));
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+        .then((data) => {
+          if (data.success && Array.isArray(data.results)) {
+            const seen = new Set(data.results.map((r) => String(r.token)));
+            const merged = [...data.results, ...localMatches.filter((m) => !seen.has(String(m.token)))].slice(0, 30);
+            setSearchResults(merged);
+            setShowDropdown(true);
+          }
+        })
+        .catch(() => {})
+        .finally(() => { clearTimeout(tid); setSearching(false); });
+    }, 100);
+    return () => { clearTimeout(timer); clearTimeout(tid); ac.abort(); setSearching(false); };
+  }, [searchQuery, instruments]);
 
     useEffect(() => {
     try { localStorage.setItem("sv_strategy_type", strategyType); } catch {}
