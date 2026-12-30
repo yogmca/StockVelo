@@ -312,39 +312,37 @@ h('em', null, o.status)
 export function BackupTab({ tradingMode, closedArchive }) {
   const [filterProduct, setFilterProduct] = useState("ALL");
   const [filterDate, setFilterDate] = useState("ALL");
-  const [sessionCutoffMs, setSessionCutoffMs] = useState(() => { const saved = Number(localStorage.getItem("sv_paper_reset_at") || 0); return saved > 0 ? saved : Date.parse("2026-12-30T11:00:00+05:30"); });
+  const [currentOnly, setCurrentOnly] = useState(true);
 
-  const parseClosedMs = (row) => {
-    if (Number(row.closedAtMs) > 0) return Number(row.closedAtMs);
-    const dStr = String(row.closedDate || "").trim();
-    const tStr = String(row.closedAt || "").replace(/[\u00A0\u202F]/g, " ").trim();
-    const tm = tStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
-    const dm = (dStr + " " + tStr).match(/(\d{4}-\d{2}-\d{2})/);
-    if (dm && tm) {
-      let hr = Number(tm[1]);
-      const ap = (tm[4] || "").toLowerCase();
-      if (ap === "pm" && hr < 12) hr += 12;
-      if (ap === "am" && hr === 12) hr = 0;
-      const t = Date.parse(dm[1] + "T" + String(hr).padStart(2, "0") + ":" + tm[2] + ":" + (tm[3] || "00") + "+05:30");
-      if (Number.isFinite(t)) return t;
-    }
-    const t2 = Date.parse(tStr);
-    return Number.isFinite(t2) ? t2 : 0;
+  const toSortableStamp = (row) => {
+    const raw = (String(row.closedDate || "") + " " + String(row.closedAt || "")).replace(/[^0-9a-zA-Z:-]/g, " ");
+    const dm = raw.match(/(\d{4})-(\d{2})-(\d{2})/);
+    const tm = raw.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
+    if (!dm || !tm) return 0;
+    let hr = Number(tm[1]);
+    const ap = (tm[4] || "").toLowerCase();
+    if (ap === "pm" && hr < 12) hr += 12;
+    if (ap === "am" && hr === 12) hr = 0;
+    return Number(dm[1] + dm[2] + dm[3]) * 1000000 + hr * 10000 + Number(tm[2]) * 100 + Number(tm[3] || 0);
   };
 
-  const _resetTs = tradingMode === "PAPER" ? sessionCutoffMs : 0;
+  const resetStamp = (() => {
+    const saved = Number(localStorage.getItem("sv_paper_reset_stamp") || 0);
+    return saved > 0 ? saved : 20261230110000;
+  })();
+
   const _dedupedArchive = (() => {
     const out = [];
     const seenClose = new Map();
     for (const row of (closedArchive || [])) {
-      const closedMs = parseClosedMs(row);
-      if (_resetTs > 0 && closedMs > 0 && closedMs < _resetTs) continue;
+      const stamp = toSortableStamp(row);
+      if (tradingMode === "PAPER" && currentOnly && stamp > 0 && stamp < resetStamp) continue;
       const key = String(row.symbol || "") + "_" + String(row.productType || "INTRADAY") + "_" + String(row.closedDate || "");
       const prev = seenClose.get(key);
-      if (prev && closedMs > 0 && prev.closedMs > 0 && Math.abs(closedMs - prev.closedMs) <= 300000 && Math.abs(Number(row.avgPrice || 0) - prev.avgPrice) <= 2.0) {
+      if (prev && stamp > 0 && Math.abs(stamp - prev.stamp) <= 500 && Math.abs(Number(row.avgPrice || 0) - prev.avgPrice) <= 2.5) {
         continue;
       }
-      seenClose.set(key, { closedMs, avgPrice: Number(row.avgPrice || 0) });
+      seenClose.set(key, { stamp, avgPrice: Number(row.avgPrice || 0) });
       out.push(row);
     }
     return out;
