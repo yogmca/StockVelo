@@ -834,8 +834,7 @@ let reservedOpenCount = openPositions.length;
         inFlightTokensRef.current.add(_slTok);
         exitLockUntilRef.current[_slTok] = Date.now() + 15000;
         stoppedOutTodayRef.current.add(_slTok);
-        if (!finalSig.isExit && !pos) { const _preLock = Number(algoConfig.stagnantExitMins || algoConfig.minWarmupBars || 10) * 60000; entryLockUntilRef.current[token] = Date.now() + _preLock; }
-      inFlightTokensRef.current.add(token);
+        inFlightTokensRef.current.add(token);
         const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
         const exitQty = Math.abs(pos.netQty);
         appendAlgoLog("EMERGENCY STOP-LOSS: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (loss -" + lossPct.toFixed(2) + "% >= " + hardSlPct + "%)", exitSide);
