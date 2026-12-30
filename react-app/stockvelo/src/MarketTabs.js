@@ -375,7 +375,7 @@ export function BackupTab({ tradingMode, closedArchive }) {
         pill(filterProduct === "ALL", () => setFilterProduct("ALL"), "All (" + (closedArchive || []).length + ")"),
         pill(filterProduct === "DELIVERY", () => setFilterProduct("DELIVERY"), "Delivery (" + (closedArchive || []).filter((c) => c.productType === "DELIVERY").length + ")"),
         pill(filterProduct === "INTRADAY", () => setFilterProduct("INTRADAY"), "Intraday (" + (closedArchive || []).filter((c) => c.productType === "INTRADAY").length + ")"),
-        tradingMode === "PAPER" && pill(sessionCutoffMs > 0, () => { const next = sessionCutoffMs > 0 ? 0 : Date.parse("2026-12-30T11:00:00+05:30"); try { if (next > 0) localStorage.setItem("sv_paper_reset_at", String(next)); else localStorage.removeItem("sv_paper_reset_at"); } catch {} setSessionCutoffMs(next); }, sessionCutoffMs > 0 ? "Current Session Only ✓" : "Sync Current Session"),
+        tradingMode === "PAPER" && pill(currentOnly, () => setCurrentOnly((v) => !v), currentOnly ? "Current Session Only ✓" : "Include Pre-Reset"),
         h("select", {
           value: filterDate,
           onChange: (e) => setFilterDate(e.target.value),
