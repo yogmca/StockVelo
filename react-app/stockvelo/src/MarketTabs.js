@@ -313,8 +313,25 @@ export function BackupTab({ tradingMode, closedArchive }) {
   const [filterProduct, setFilterProduct] = useState("ALL");
   const [filterDate, setFilterDate] = useState("ALL");
 
-  const dates = Array.from(new Set((closedArchive || []).map((c) => c.closedDate).filter(Boolean))).sort().reverse();
-  const filtered = (closedArchive || []).filter((c) =>
+  const _resetTs = tradingMode === "PAPER" ? Number(localStorage.getItem("sv_paper_reset_at") || 0) : 0;
+  const _dedupedArchive = (() => {
+    const out = [];
+    const seenClose = new Map();
+    for (const row of (closedArchive || [])) {
+      const closedMs = Number(row.closedAtMs || (row.closedAt ? Date.parse(row.closedAt) : 0) || 0);
+      if (_resetTs > 0 && closedMs > 0 && closedMs < _resetTs) continue;
+      const key = String(row.symbol || "") + "_" + String(row.productType || "INTRADAY") + "_" + String(row.closedDate || "");
+      const prev = seenClose.get(key);
+      if (prev && Math.abs(closedMs - prev.closedMs) <= 120000 && Math.abs(Number(row.avgPrice || 0) - prev.avgPrice) <= 1.5 && Math.sign(Number(row.realizedPnL || 0)) === Math.sign(prev.pnl) && Math.abs(Number(row.realizedPnL || 0) - prev.pnl) <= 150) {
+        continue;
+      }
+      seenClose.set(key, { closedMs, avgPrice: Number(row.avgPrice || 0), pnl: Number(row.realizedPnL || 0) });
+      out.push(row);
+    }
+    return out;
+  })();
+  const dates = Array.from(new Set(_dedupedArchive.map((c) => c.closedDate).filter(Boolean))).sort().reverse();
+  const filtered = _dedupedArchive.filter((c) =>
     (filterProduct === "ALL" || c.productType === filterProduct) &&
     (filterDate === "ALL" || c.closedDate === filterDate)
   );
