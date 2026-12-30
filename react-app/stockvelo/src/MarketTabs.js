@@ -312,20 +312,38 @@ h('em', null, o.status)
 export function BackupTab({ tradingMode, closedArchive }) {
   const [filterProduct, setFilterProduct] = useState("ALL");
   const [filterDate, setFilterDate] = useState("ALL");
+  const [sessionCutoffMs, setSessionCutoffMs] = useState(() => Number(localStorage.getItem("sv_paper_reset_at") || 0));
 
-  const _resetTs = tradingMode === "PAPER" ? Number(localStorage.getItem("sv_paper_reset_at") || 0) : 0;
+  const parseClosedMs = (row) => {
+    if (Number(row.closedAtMs) > 0) return Number(row.closedAtMs);
+    const raw = String(row.closedAt || "").trim();
+    const m1 = raw.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
+    if (m1) {
+      let hr = Number(m1[2]);
+      const ap = (m1[5] || "").toLowerCase();
+      if (ap === "pm" && hr < 12) hr += 12;
+      if (ap === "am" && hr === 12) hr = 0;
+      const iso = m1[1] + "T" + String(hr).padStart(2, "0") + ":" + m1[3] + ":" + (m1[4] || "00") + "+05:30";
+      const t = Date.parse(iso);
+      if (Number.isFinite(t)) return t;
+    }
+    const t2 = Date.parse(raw);
+    return Number.isFinite(t2) ? t2 : 0;
+  };
+
+  const _resetTs = tradingMode === "PAPER" ? sessionCutoffMs : 0;
   const _dedupedArchive = (() => {
     const out = [];
     const seenClose = new Map();
     for (const row of (closedArchive || [])) {
-      const closedMs = Number(row.closedAtMs || (row.closedAt ? Date.parse(row.closedAt) : 0) || 0);
+      const closedMs = parseClosedMs(row);
       if (_resetTs > 0 && closedMs > 0 && closedMs < _resetTs) continue;
       const key = String(row.symbol || "") + "_" + String(row.productType || "INTRADAY") + "_" + String(row.closedDate || "");
       const prev = seenClose.get(key);
-      if (prev && Math.abs(closedMs - prev.closedMs) <= 120000 && Math.abs(Number(row.avgPrice || 0) - prev.avgPrice) <= 1.5 && Math.sign(Number(row.realizedPnL || 0)) === Math.sign(prev.pnl) && Math.abs(Number(row.realizedPnL || 0) - prev.pnl) <= 150) {
+      if (prev && closedMs > 0 && prev.closedMs > 0 && Math.abs(closedMs - prev.closedMs) <= 300000 && Math.abs(Number(row.avgPrice || 0) - prev.avgPrice) <= 2.0) {
         continue;
       }
-      seenClose.set(key, { closedMs, avgPrice: Number(row.avgPrice || 0), pnl: Number(row.realizedPnL || 0) });
+      seenClose.set(key, { closedMs, avgPrice: Number(row.avgPrice || 0) });
       out.push(row);
     }
     return out;
