@@ -493,7 +493,7 @@ function App() {
     setAlgoLogs((prev) => [{ id: String(Date.now()) + '_' + String(Math.random()), time: new Date().toLocaleTimeString(), type, message }, ...prev.slice(0, 120)]);
   }, new Array());
 
-  const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false, symbol: argSymbol, tradingSymbol: argTradingSymbol, exchange: argExchange }) => {
+  const executeOrder = useCallback(async ({ token, side, quantity = 1, type = 'MARKET', product = productType, price = 0, isAuto = false, symbol: argSymbol, tradingSymbol: argTradingSymbol, exchange: argExchange, buyQty: argBuyQty, sellQty: argSellQty }) => {
     const pendingKey = String(token) + "_" + product;
     const fallbackOrder = orders.find((o) => o.token === token);
     const inst = instrumentByToken.get(String(token)) || (argSymbol ? { token: String(token), symbol: argSymbol, tradingSymbol: argTradingSymbol || argSymbol, exchange: argExchange || "NSE", tradable: true } : null) || (fallbackOrder ? {
@@ -539,10 +539,10 @@ if (isAuto && !isClosingOrder) {
   }
   
 }
-const _liveT = liveTicks[String(token)];
-  if (!isClosingOrder && _liveT) {
-    const _bQ = Number(_liveT.totalBuyQty || 0);
-    const _sQ = Number(_liveT.totalSellQty || 0);
+const _liveT = (typeof liveTicksRef !== "undefined" && liveTicksRef?.current?.[String(token)]) || liveTicks[String(token)] || {};
+  if (!isClosingOrder && (argBuyQty !== undefined || argSellQty !== undefined || _liveT.totalBuyQty !== undefined || _liveT.totalSellQty !== undefined)) {
+    const _bQ = Number(argBuyQty ?? _liveT.totalBuyQty ?? 0);
+    const _sQ = Number(argSellQty ?? _liveT.totalSellQty ?? 0);
     if (side === "SELL" && _bQ === 0 && _sQ > 0) {
       const msg = "Lower Circuit Locked: " + inst.symbol + " has 0 buyers on the bid (100% sell queue) — short-sell cannot fill at the floor.";
       if (isAuto) appendAlgoLog(msg, "WARN"); else alert(msg);
