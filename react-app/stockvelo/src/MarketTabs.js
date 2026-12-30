@@ -66,18 +66,28 @@ export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPr
               )
             ),
             inst.tradable
-              ? h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+              ? h('div', { onClick: (e) => e.stopPropagation(), style: { display: 'inline-flex', alignItems: 'center', gap: 6, position: 'relative', zIndex: 5 } },
                   h('input', {
                     type: 'number',
                     min: 1,
                     step: 1,
                     title: 'Order Quantity',
                     value: homeQtyMap[inst.token] ?? 1,
+                    onClick: (e) => e.stopPropagation(),
+                    onFocus: (e) => e.target.select(),
                     onChange: (e) => setHomeQtyMap((prev) => ({ ...prev, [inst.token]: e.target.value })),
-                    style: { width: 54, padding: '3px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, textAlign: 'center', fontWeight: 600 }
+                    style: { width: 58, padding: '4px 6px', border: '1px solid #94a3b8', borderRadius: 4, fontSize: 12, textAlign: 'center', fontWeight: 600, background: '#fff', color: '#0f172a' }
                   }),
-                  h('button', { disabled: submitting, onClick: () => executeOrder({ token: inst.token, side: 'BUY', quantity: getHomeQty(inst.token) }) }, 'Buy ' + getHomeQty(inst.token)),
-                  h('button', { disabled: submitting, onClick: () => executeOrder({ token: inst.token, side: 'SELL', quantity: getHomeQty(inst.token) }) }, 'Sell ' + getHomeQty(inst.token))
+                  h('button', {
+                    type: 'button',
+                    onClick: (e) => { e.stopPropagation(); executeOrder({ token: inst.token, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || 'NSE', price, side: 'BUY', quantity: getHomeQty(inst.token) }); },
+                    style: { padding: '4px 10px', borderRadius: 4, border: '1px solid #0f766e', background: '#0f766e', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }
+                  }, 'Buy ' + getHomeQty(inst.token)),
+                  h('button', {
+                    type: 'button',
+                    onClick: (e) => { e.stopPropagation(); executeOrder({ token: inst.token, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || 'NSE', price, side: 'SELL', quantity: getHomeQty(inst.token) }); },
+                    style: { padding: '4px 10px', borderRadius: 4, border: '1px solid #c62828', background: '#c62828', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }
+                  }, 'Sell ' + getHomeQty(inst.token))
                 )
               : h('span', { style: { fontSize: 12, color: '#888' } }, 'Index Only')
           ),
