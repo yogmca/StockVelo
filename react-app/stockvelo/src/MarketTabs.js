@@ -316,7 +316,7 @@ export function BackupTab({ tradingMode, closedArchive }) {
 
   const parseClosedMs = (row) => {
     if (Number(row.closedAtMs) > 0) return Number(row.closedAtMs);
-    const raw = String(row.closedAt || "").trim();
+    const raw = ((row.closedDate && !String(row.closedAt || "").includes(row.closedDate)) ? (row.closedDate + " ") : "") + String(row.closedAt || "").trim();
     const m1 = raw.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
     if (m1) {
       let hr = Number(m1[2]);
@@ -376,6 +376,7 @@ export function BackupTab({ tradingMode, closedArchive }) {
         pill(filterProduct === "ALL", () => setFilterProduct("ALL"), "All (" + (closedArchive || []).length + ")"),
         pill(filterProduct === "DELIVERY", () => setFilterProduct("DELIVERY"), "Delivery (" + (closedArchive || []).filter((c) => c.productType === "DELIVERY").length + ")"),
         pill(filterProduct === "INTRADAY", () => setFilterProduct("INTRADAY"), "Intraday (" + (closedArchive || []).filter((c) => c.productType === "INTRADAY").length + ")"),
+        tradingMode === "PAPER" && pill(sessionCutoffMs > 0, () => { const next = sessionCutoffMs > 0 ? 0 : Date.parse("2026-12-30T11:00:00+05:30"); try { if (next > 0) localStorage.setItem("sv_paper_reset_at", String(next)); else localStorage.removeItem("sv_paper_reset_at"); } catch {} setSessionCutoffMs(next); }, sessionCutoffMs > 0 ? "Showing Current Session ✓" : "Sync Current Session"),
         h("select", {
           value: filterDate,
           onChange: (e) => setFilterDate(e.target.value),
