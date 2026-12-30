@@ -387,7 +387,7 @@ export function BackupTab({ tradingMode, closedArchive }) {
       )
     ),
     (() => {
-      const estCharges = filtered.reduce((s, pos) => s + Number(pos.charges ?? (pos.productType === "INTRADAY" ? 65.5 : 110)), 0);
+      const estCharges = filtered.reduce((s, pos) => s + Number(pos.totalCharges ?? pos.charges ?? (pos.productType === "INTRADAY" ? 65.5 : 110)), 0);
       const netArchivedPnL = totalArchivedPnL - estCharges;
       return h("div", { style: { padding: 12, background: "#fff", borderRadius: 6, border: "1px solid #ddd", marginBottom: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 } },
         h("div", null,
