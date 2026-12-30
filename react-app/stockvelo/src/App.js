@@ -512,7 +512,7 @@ const curOpen = openPositionsRef.current || [];
 const existingPos = curOpen.find((p) => String(p.token) === String(token) && p.productType === product) || curOpen.find((p) => String(p.token) === String(token)); if (existingPos && !isAuto) product = existingPos.productType || product;
 const isClosingOrder = Boolean(existingPos && ((existingPos.netQty > 0 && side === 'SELL') || (existingPos.netQty < 0 && side === 'BUY')));
 if (isClosingOrder) { const ck = String(token) + "_" + product; if (isAuto && Date.now() - (closingLockRef.current[ck] || 0) < 12000) return false; closingLockRef.current[ck] = Date.now(); quantity = Math.min(Number(quantity), Math.abs(Number(existingPos.netQty))); if (quantity <= 0) return false; }
-      if (!isClosingOrder && algoConfig.fnoShortOnly !== false && side === "SELL" && String(inst.exchange || "NSE").toUpperCase() === "NSE" && fnoSymbolsRef.current.size > 0 && !fnoSymbolsRef.current.has(String(inst.symbol || "").toUpperCase())) { if (isAuto) { appendAlgoLog("F&O Short Guard: blocked non-F&O short on " + inst.symbol, "INFO"); return false; } if (tradingMode === "LIVE") { alert("F&O Short Guard: short selling is restricted to official NSE F&O stocks (" + inst.symbol + " is cash-only)."); return false; } if (!window.confirm("F&O Short Warning: " + inst.symbol + " is cash-only (not in NSE F&O — blocked in LIVE mode). Continue PAPER short anyway?")) return false; }
+      if (!isClosingOrder && algoConfig.fnoShortOnly !== false && side === "SELL" && String(inst.exchange || "NSE").toUpperCase() === "NSE" && fnoSymbolsRef.current.size > 0 && !fnoSymbolsRef.current.has(String(inst.symbol || "").toUpperCase())) { if (isAuto) { appendAlgoLog("F&O Short Guard: blocked non-F&O short on " + inst.symbol, "INFO"); return false; } if (!window.confirm("F&O Short Warning (" + tradingMode + "): " + inst.symbol + " is cash-only (not in NSE F&O — high circuit-lock/auction risk). Continue short anyway?")) return false; }
 if (product === "DELIVERY" && side === "SELL" && !isClosingOrder) {
   if (isAuto) appendAlgoLog("Blocked invalid DELIVERY SHORT on " + inst.symbol + " (switch Product to INTRADAY for shorting)", "WARN");
   else alert("Short selling is not allowed in DELIVERY mode. Switch Product to INTRADAY.");
@@ -539,7 +539,22 @@ if (isAuto && !isClosingOrder) {
   }
   
 }
-const ordAc = new AbortController(); const ordTid = setTimeout(() => ordAc.abort("Order request timed out after 30s"), 30000); const res = await fetch(API_BASE + '/api/orders', { signal: ordAc.signal,
+const _liveT = liveTicks[String(token)];
+  if (!isClosingOrder && _liveT) {
+    const _bQ = Number(_liveT.totalBuyQty || 0);
+    const _sQ = Number(_liveT.totalSellQty || 0);
+    if (side === "SELL" && _bQ === 0 && _sQ > 0) {
+      const msg = "Lower Circuit Locked: " + inst.symbol + " has 0 buyers on the bid (100% sell queue) — short-sell cannot fill at the floor.";
+      if (isAuto) appendAlgoLog(msg, "WARN"); else alert(msg);
+      return false;
+    }
+    if (side === "BUY" && _sQ === 0 && _bQ > 0) {
+      const msg = "Upper Circuit Locked: " + inst.symbol + " has 0 sellers on the ask (100% buy queue) — buy order cannot fill at the ceiling.";
+      if (isAuto) appendAlgoLog(msg, "WARN"); else alert(msg);
+      return false;
+    }
+  }
+  const ordAc = new AbortController(); const ordTid = setTimeout(() => ordAc.abort("Order request timed out after 30s"), 30000); const res = await fetch(API_BASE + '/api/orders', { signal: ordAc.signal,
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade || 25000), maxTotalCapital: Number(algoConfig.maxTotalCapital || 150000), maxOpenPositions: Number(algoConfig.maxOpenPositions || 6) }),
