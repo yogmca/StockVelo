@@ -562,7 +562,14 @@ if (data.success) {
         return list;
       });
     }
-    appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2), side);
+    let _aiTag = "";
+      if (isAuto && !isClosingOrder) {
+        try {
+          const _map = JSON.parse(localStorage.getItem("stockvelo_last_ai_reason_v1") || "{}");
+          if (_map[inst.symbol]) _aiTag = " | AI: " + _map[inst.symbol];
+        } catch {}
+      }
+      appendAlgoLog("EXECUTED " + side + " " + quantity + " " + inst.symbol + " @ ₹" + currentLtp.toFixed(2) + " (" + product + ")" + _aiTag, side);
     return true;
   }
 if (isAuto) appendAlgoLog('Rejected ' + side + ' ' + inst.symbol + ': ' + data.message, 'ERROR');
