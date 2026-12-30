@@ -68,14 +68,14 @@ export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPr
             inst.tradable
               ? h('div', { onClick: (e) => e.stopPropagation(), style: { display: 'inline-flex', alignItems: 'center', gap: 6, position: 'relative', zIndex: 5 } },
                   h('input', {
-                    type: 'number',
-                    min: 1,
-                    step: 1,
+                    type: 'text',
+                    inputMode: 'numeric',
+                    pattern: '[0-9]*',
                     title: 'Order Quantity',
                     value: homeQtyMap[inst.token] ?? 1,
                     onClick: (e) => e.stopPropagation(),
                     onFocus: (e) => e.target.select(),
-                    onChange: (e) => setHomeQtyMap((prev) => ({ ...prev, [inst.token]: e.target.value })),
+                    onChange: (e) => { const digits = String(e.target.value || '').replace(/[^0-9]/g, ''); setHomeQtyMap((prev) => ({ ...prev, [inst.token]: digits })); },
                     style: { width: 58, padding: '4px 6px', border: '1px solid #94a3b8', borderRadius: 4, fontSize: 12, textAlign: 'center', fontWeight: 600, background: '#fff', color: '#0f172a' }
                   }),
                   h('button', {
