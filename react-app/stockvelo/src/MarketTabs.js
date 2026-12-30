@@ -387,7 +387,27 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionCharges }) {
       )
     ),
     (() => {
-      const estCharges = filtered.reduce((s, pos) => s + Number(pos.totalCharges ?? pos.charges ?? (pos.productType === "INTRADAY" ? 65.5 : 110)), 0);
+      const calcAngelRoundTrip = (pos) => {
+        if (Number(pos.totalCharges) > 0) return Number(pos.totalCharges);
+        if (Number(pos.charges) > 0) return Number(pos.charges);
+        const priceDiff = Math.abs(Number(pos.exitPrice || pos.ltp || 0) - Number(pos.avgPrice || 0));
+        const qty = Math.abs(Number(pos.qty || pos.quantity || pos.closedQty || pos.netQty || (priceDiff > 0.005 ? Math.round(Math.abs(Number(pos.realizedPnL || 0)) / priceDiff) : 0)));
+        const buyVal = Number(pos.avgPrice || 0) * qty;
+        const sellVal = Number(pos.exitPrice || pos.ltp || pos.avgPrice || 0) * qty;
+        const turnover = buyVal + sellVal;
+        if (turnover <= 0) return pos.productType === "INTRADAY" ? 65.5 : 110;
+        const isDeliv = String(pos.productType || "INTRADAY").toUpperCase() === "DELIVERY";
+        const brok = isDeliv ? 0 : (Math.min(20, buyVal * 0.0003) + Math.min(20, sellVal * 0.0003));
+        const stt = isDeliv ? (turnover * 0.001) : (sellVal * 0.00025);
+        const exch = turnover * 0.0000325;
+        const sebi = turnover * 0.000001;
+        const stamp = buyVal * (isDeliv ? 0.00015 : 0.00003);
+        const gst = (brok + exch + sebi) * 0.18;
+        return Number((brok + stt + exch + sebi + stamp + gst).toFixed(2));
+      };
+      const estCharges = (tradingMode === "PAPER" && currentOnly && filterProduct === "ALL" && Number(liveSessionCharges) > 0)
+        ? Number(liveSessionCharges)
+        : filtered.reduce((s, pos) => s + calcAngelRoundTrip(pos), 0);
       const netArchivedPnL = totalArchivedPnL - estCharges;
       return h("div", { style: { padding: 12, background: "#fff", borderRadius: 6, border: "1px solid #ddd", marginBottom: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 } },
         h("div", null,
