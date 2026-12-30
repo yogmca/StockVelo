@@ -316,18 +316,19 @@ export function BackupTab({ tradingMode, closedArchive }) {
 
   const parseClosedMs = (row) => {
     if (Number(row.closedAtMs) > 0) return Number(row.closedAtMs);
-    const raw = ((row.closedDate && !String(row.closedAt || "").includes(row.closedDate)) ? (row.closedDate + " ") : "") + String(row.closedAt || "").trim();
-    const m1 = raw.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
-    if (m1) {
-      let hr = Number(m1[2]);
-      const ap = (m1[5] || "").toLowerCase();
+    const dStr = String(row.closedDate || "").trim();
+    const tStr = String(row.closedAt || "").replace(/[\u00A0\u202F]/g, " ").trim();
+    const tm = tStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
+    const dm = (dStr + " " + tStr).match(/(\d{4}-\d{2}-\d{2})/);
+    if (dm && tm) {
+      let hr = Number(tm[1]);
+      const ap = (tm[4] || "").toLowerCase();
       if (ap === "pm" && hr < 12) hr += 12;
       if (ap === "am" && hr === 12) hr = 0;
-      const iso = m1[1] + "T" + String(hr).padStart(2, "0") + ":" + m1[3] + ":" + (m1[4] || "00") + "+05:30";
-      const t = Date.parse(iso);
+      const t = Date.parse(dm[1] + "T" + String(hr).padStart(2, "0") + ":" + tm[2] + ":" + (tm[3] || "00") + "+05:30");
       if (Number.isFinite(t)) return t;
     }
-    const t2 = Date.parse(raw);
+    const t2 = Date.parse(tStr);
     return Number.isFinite(t2) ? t2 : 0;
   };
 
@@ -376,7 +377,7 @@ export function BackupTab({ tradingMode, closedArchive }) {
         pill(filterProduct === "ALL", () => setFilterProduct("ALL"), "All (" + (closedArchive || []).length + ")"),
         pill(filterProduct === "DELIVERY", () => setFilterProduct("DELIVERY"), "Delivery (" + (closedArchive || []).filter((c) => c.productType === "DELIVERY").length + ")"),
         pill(filterProduct === "INTRADAY", () => setFilterProduct("INTRADAY"), "Intraday (" + (closedArchive || []).filter((c) => c.productType === "INTRADAY").length + ")"),
-        tradingMode === "PAPER" && pill(sessionCutoffMs > 0, () => { const next = sessionCutoffMs > 0 ? 0 : Date.parse("2026-12-30T11:00:00+05:30"); try { if (next > 0) localStorage.setItem("sv_paper_reset_at", String(next)); else localStorage.removeItem("sv_paper_reset_at"); } catch {} setSessionCutoffMs(next); }, sessionCutoffMs > 0 ? "Current Session Only ✓" : "Include Pre-Reset"),
+        tradingMode === "PAPER" && pill(sessionCutoffMs > 0, () => { const next = sessionCutoffMs > 0 ? 0 : Date.parse("2026-12-30T11:00:00+05:30"); try { if (next > 0) localStorage.setItem("sv_paper_reset_at", String(next)); else localStorage.removeItem("sv_paper_reset_at"); } catch {} setSessionCutoffMs(next); }, sessionCutoffMs > 0 ? "Current Session Only ✓" : "Sync Current Session"),
         h("select", {
           value: filterDate,
           onChange: (e) => setFilterDate(e.target.value),
