@@ -80,12 +80,12 @@ export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPr
                   }),
                   h('button', {
                     type: 'button',
-                    onClick: (e) => { e.stopPropagation(); executeOrder({ token: inst.token, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || 'NSE', price, side: 'BUY', quantity: getHomeQty(inst.token) }); },
+                    onMouseDown: (e) => e.stopPropagation(), onClick: (e) => { e.preventDefault(); e.stopPropagation(); executeOrder({ token: inst.token, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || 'NSE', price, side: 'BUY', quantity: getHomeQty(inst.token) }); },
                     style: { padding: '4px 10px', borderRadius: 4, border: '1px solid #0f766e', background: '#0f766e', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }
                   }, 'Buy ' + getHomeQty(inst.token)),
                   h('button', {
                     type: 'button',
-                    onClick: (e) => { e.stopPropagation(); executeOrder({ token: inst.token, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || 'NSE', price, side: 'SELL', quantity: getHomeQty(inst.token) }); },
+                    onMouseDown: (e) => e.stopPropagation(), onClick: (e) => { e.preventDefault(); e.stopPropagation(); executeOrder({ token: inst.token, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || 'NSE', price, side: 'SELL', quantity: getHomeQty(inst.token) }); },
                     style: { padding: '4px 10px', borderRadius: 4, border: '1px solid #c62828', background: '#c62828', color: '#fff', fontWeight: 600, fontSize: 12, cursor: 'pointer' }
                   }, 'Sell ' + getHomeQty(inst.token))
                 )
