@@ -1032,6 +1032,7 @@ let reservedOpenCount = openPositions.length;
           }
           const vetoNote = signalData.signal.llmVeto ? " | " + signalData.signal.llmVeto.provider + ": " + signalData.signal.llmVeto.reason : "";
           const confirmMsg = "AI Signal Confirm: " + inst.symbol + " score=" + signalData.signal.score + " conf=" + signalData.signal.confidence + vetoNote;
+            try { const mKey = "stockvelo_last_ai_reason_v1"; const map = JSON.parse(localStorage.getItem(mKey) || "{}"); map[inst.symbol] = "score=" + signalData.signal.score + " conf=" + signalData.signal.confidence + vetoNote; localStorage.setItem(mKey, JSON.stringify(map)); } catch {}
           cooldownUntilRef.current[token] = Date.now() + 60000;
           if (!window.__lastAiConfirmMap) window.__lastAiConfirmMap = {};
           const prevConfirm = window.__lastAiConfirmMap[token];
