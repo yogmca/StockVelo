@@ -309,7 +309,7 @@ h('em', null, o.status)
 }
 
 
-export function BackupTab({ tradingMode, closedArchive }) {
+export function BackupTab({ tradingMode, closedArchive, liveSessionCharges }) {
   const [filterProduct, setFilterProduct] = useState("ALL");
   const [filterDate, setFilterDate] = useState("ALL");
   const [currentOnly, setCurrentOnly] = useState(true);
