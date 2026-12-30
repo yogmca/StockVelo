@@ -969,7 +969,10 @@ let reservedOpenCount = openPositions.length;
         if (!pos && Number(tradeScore.score) < _minRequiredScore) { logSkip(token, inst.symbol, "trade score reject (" + tradeScore.reason + ")"); return; }
     const signal = evaluateStrategySignal({ strategyType: strategyType === "AI_AUTO_ADAPTIVE" ? chosenRegime : strategyType, productType, config: effectiveConfig, ind, tick, pos, peakPrice });
       let _synSig = signal; if (!_synSig && !pos && Number(tradeScore.score) >= _minRequiredScore) { const _imb = Number(tick?.buySellImbalance || 0); if (tradeScore.direction === "LONG" && ind.ltp > ind.vwap && _imb >= 0) _synSig = { action: "BUY", isExit: false, reason: "Momentum Continuation (Score " + tradeScore.score + " | >VWAP | Book +" + Math.round(_imb) + "%)" }; else if (tradeScore.direction === "SHORT" && Boolean(algoConfig.allowShortSell) && productType === "INTRADAY" && ind.ltp < ind.vwap && _imb <= 0) _synSig = { action: "SELL", isExit: false, reason: "Breakdown Continuation (Score " + tradeScore.score + " | <VWAP | Book " + Math.round(_imb) + "%)" }; }
-    const finalSig = _synSig; if (!finalSig) { logSkip(token, inst.symbol, "no strategy signal"); return; }
+    const _minAtrPct = Number(algoConfig.stopLossPct || 1) * 0.35;
+      const _atrPct = (Number(ind?.ltp || 0) > 0 && Number(ind?.atr14 || 0) > 0) ? ((Number(ind.atr14) / Number(ind.ltp)) * 100) : (_minAtrPct + 0.1);
+      if (!_synSig?.isExit && !pos && _atrPct < _minAtrPct) { logSkip(token, inst.symbol, "low intraday volatility chop (5m ATR " + _atrPct.toFixed(2) + "% < " + _minAtrPct.toFixed(2) + "%)"); return; }
+      const finalSig = _synSig; if (!finalSig) { logSkip(token, inst.symbol, "no strategy signal"); return; }
       if (!finalSig.isExit && !pos) {
         if ((entryLockUntilRef.current[token] || 0) > Date.now()) { return; }
         if (finalSig.action === "BUY" && Number(tradeScore.longScore) < _minRequiredScore) { logSkip(token, inst.symbol, "long institutional score reject (L:" + tradeScore.longScore + " < " + _minRequiredScore + ")"); return; }
