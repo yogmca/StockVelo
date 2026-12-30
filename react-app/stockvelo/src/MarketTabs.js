@@ -29,6 +29,8 @@ function SectorQuickBar({ marketSector, setMarketSector, loadSectorPresets }) {
 }
 
 export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPrice, submitting, executeOrder, scrollContainerRef, sentinelRef, isLoadingMore, searchProps, marketSector, setMarketSector, loadSectorPresets }) {
+  const [homeQtyMap, setHomeQtyMap] = React.useState({});
+  const getHomeQty = (tok) => { const v = Number(homeQtyMap[tok]); return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 1; };
   const _q = String(searchProps?.searchQuery || searchProps?.searchTerm || searchProps?.query || searchProps?.value || "").trim().toUpperCase();
   const _displayList = _q ? [...instruments.filter((x) => String(x.symbol || "").toUpperCase().includes(_q))].sort((a, b) => { const sa = String(a.symbol || "").toUpperCase(), sb = String(b.symbol || "").toUpperCase(); if (sa === _q && sb !== _q) return -1; if (sb === _q && sa !== _q) return 1; if (sa.startsWith(_q) && !sb.startsWith(_q)) return -1; if (sb.startsWith(_q) && !sa.startsWith(_q)) return 1; return sa.localeCompare(sb); }).slice(0, 30) : visibleInstruments;
   return h('div', null,
@@ -64,9 +66,18 @@ export function HomeTab({ visibleInstruments, instruments, liveTicks, getStockPr
               )
             ),
             inst.tradable
-              ? h('div', { style: { display: 'inline-flex', gap: 6 } },
-                  h('button', { disabled: submitting, onClick: () => executeOrder({ token: inst.token, side: 'BUY', quantity: 1 }) }, 'Buy 1'),
-                  h('button', { disabled: submitting, onClick: () => executeOrder({ token: inst.token, side: 'SELL', quantity: 1 }) }, 'Sell 1')
+              ? h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                  h('input', {
+                    type: 'number',
+                    min: 1,
+                    step: 1,
+                    title: 'Order Quantity',
+                    value: homeQtyMap[inst.token] ?? 1,
+                    onChange: (e) => setHomeQtyMap((prev) => ({ ...prev, [inst.token]: e.target.value })),
+                    style: { width: 54, padding: '3px 6px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12, textAlign: 'center', fontWeight: 600 }
+                  }),
+                  h('button', { disabled: submitting, onClick: () => executeOrder({ token: inst.token, side: 'BUY', quantity: getHomeQty(inst.token) }) }, 'Buy ' + getHomeQty(inst.token)),
+                  h('button', { disabled: submitting, onClick: () => executeOrder({ token: inst.token, side: 'SELL', quantity: getHomeQty(inst.token) }) }, 'Sell ' + getHomeQty(inst.token))
                 )
               : h('span', { style: { fontSize: 12, color: '#888' } }, 'Index Only')
           ),
