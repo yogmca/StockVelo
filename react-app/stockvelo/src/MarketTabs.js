@@ -352,7 +352,21 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionCharges }) {
     (filterProduct === "ALL" || c.productType === filterProduct) &&
     (filterDate === "ALL" || c.closedDate === filterDate)
   );
-  const totalArchivedPnL = filtered.reduce((s, c) => s + Number(c.realizedPnL || 0), 0);
+  const _normalizedFiltered = (() => {
+    const chrono = [...filtered].sort((a, b) => toSortableStamp(a) - toSortableStamp(b));
+    const cumBySym = new Map();
+    const mapped = chrono.map((row) => {
+      const symKey = String(row.symbol || "") + "_" + String(row.productType || "INTRADAY") + "_" + String(row.closedDate || "");
+      const val = Number(row.realizedPnL || 0);
+      const prev = cumBySym.get(symKey);
+      const isCumSnapshot = prev !== undefined && Math.abs((val % 1) - (prev % 1)) < 0.005 && Math.abs(val - prev) > 1;
+      const delta = isCumSnapshot ? Number((val - prev).toFixed(2)) : val;
+      cumBySym.set(symKey, val);
+      return { ...row, _tradePnL: delta };
+    });
+    return mapped.reverse();
+  })();
+  const totalArchivedPnL = _normalizedFiltered.reduce((s, c) => s + Number(c._tradePnL ?? c.realizedPnL ?? 0), 0);
 
   const pill = (active, onClick, label) => h("button", {
     onClick,
@@ -426,7 +440,7 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionCharges }) {
     })(),
     filtered.length === 0
       ? h("p", { style: { color: "#666" } }, "No closed or squared-off positions archived for this filter yet.")
-      : filtered.map((pos, idx) => {
+      : _normalizedFiltered.map((pos, idx) => {
           const isIntraday = pos.productType === "INTRADAY";
           const pnl = Number(pos.realizedPnL || 0);
           return h("div", {
