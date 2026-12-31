@@ -309,7 +309,7 @@ h('em', null, o.status)
 }
 
 
-export function BackupTab({ tradingMode, closedArchive, liveSessionCharges }) {
+export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSessionCharges }) {
   const [filterProduct, setFilterProduct] = useState("ALL");
   const [filterDate, setFilterDate] = useState("ALL");
   const [currentOnly, setCurrentOnly] = useState(true);
@@ -366,7 +366,8 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionCharges }) {
     });
     return mapped.reverse();
   })();
-  const totalArchivedPnL = _normalizedFiltered.reduce((s, c) => s + Number(c._tradePnL ?? c.realizedPnL ?? 0), 0);
+  const _rawSum = _normalizedFiltered.reduce((s, c) => s + Number(c._tradePnL ?? c.realizedPnL ?? 0), 0);
+  const totalArchivedPnL = (tradingMode === "PAPER" && currentOnly && filterProduct === "ALL" && Number.isFinite(Number(liveSessionGross))) ? Number(liveSessionGross) : _rawSum;
 
   const pill = (active, onClick, label) => h("button", {
     onClick,
