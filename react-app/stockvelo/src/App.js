@@ -1637,7 +1637,7 @@ let reservedOpenCount = openPositions.length;
           }
         });
         const merged = [...added, ...prev];
-        if (isLive && added.length > 0) syncWatchlistWithBackend(merged);
+        if (added.length > 0) syncWatchlistWithBackend(merged);
         setAlgoConfig((prev) => {
           const allTokens = new Set([...prev.selectedTokens, ...added.map((c) => c.token)]);
           return { ...prev, selectedTokens: Array.from(allTokens) };
