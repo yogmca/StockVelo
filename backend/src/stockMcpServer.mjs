@@ -1265,7 +1265,12 @@ res.status(500).json({ success: false, message: err.message });
       } catch {}
     }
 
-    return { approve: true, reason: "LLM offline — quantitative score approved", provider: "Fallback" };
+    const _fbMin = Number(algoConfig?.minAiSignalScore ?? 80);
+    const _fbScore = Number(result?.score ?? 0);
+    if (_fbScore < _fbMin) {
+      return { approve: false, reason: "LLM offline & quant score " + _fbScore + " < Min AI Score " + _fbMin, provider: "Fallback" };
+    }
+    return { approve: true, reason: "LLM offline — quantitative score approved (" + _fbScore + " >= " + _fbMin + ")", provider: "Fallback" };
   }
 
   // ===== NEW: AI Strategy Signal API Routes =====

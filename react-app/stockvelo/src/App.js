@@ -999,7 +999,7 @@ let reservedOpenCount = openPositions.length;
               if (algoConfig.autoBuyEarlySurge !== false && !_isMcxInst && pct > 0 && ltpVal > vwapVal && vwapGapNow >= minVwapGap && pct <= maxSurgeCap && (Number(tradeScore.longScore || tradeScore.score || 0) + (tradeScore.isDailyTrendExhausted ? 25 : 0)) >= minSurgeScore && bookImbNow > 0 && !pos) {
                 const surgeQty = Math.floor(Number(algoConfig.maxCapitalPerTrade || 30000) / ltpVal);
                 if (surgeQty >= 1) {
-                  const sRes = await fetch(API_BASE + "/api/ai/strategy-signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: inst.symbol, regime: "MOMENTUM_BREAKOUT", side: "BUY", ltp: ltpVal, marketRegime: liveMarketRegime, rsi14: ind?.rsi14, adx14: ind?.adx14, buySellImbalance: bookImbNow }) });
+                  const sRes = await fetch(API_BASE + "/api/ai/strategy-signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: inst.symbol, regime: "MOMENTUM_BREAKOUT", side: "BUY", ltp: ltpVal, marketRegime: liveMarketRegime, rsi14: ind?.rsi14, adx14: ind?.adx14, buySellImbalance: bookImbNow, algoConfig }) });
                   const sData = await sRes.json();
                   const sAiSc = Number(sData?.signal?.score ?? 0);
                   const uiMinAi = Number(algoConfig.minAiSignalScore);
@@ -1094,6 +1094,7 @@ let reservedOpenCount = openPositions.length;
             rsi14: ind.rsi14,
             adx14: ind.adx14,
             buySellImbalance: tick?.buySellImbalance,
+            algoConfig,
             currentPositions: JSON.stringify(openPositions.map((p) => ({ token: p.token, side: p.netQty > 0 ? "BUY" : "SELL", qty: Math.abs(p.netQty), ltp: p.ltp }))),
           }),
         });
