@@ -997,8 +997,18 @@ let reservedOpenCount = openPositions.length;
               if (algoConfig.autoBuyEarlySurge !== false && !_isMcxInst && pct > 0 && ltpVal > vwapVal && vwapGapNow >= minVwapGap && pct <= maxSurgeCap && (Number(tradeScore.longScore || tradeScore.score || 0) + (tradeScore.isDailyTrendExhausted ? 25 : 0)) >= minSurgeScore && bookImbNow > 0 && !pos) {
                 const surgeQty = Math.floor(Number(algoConfig.maxCapitalPerTrade || 30000) / ltpVal);
                 if (surgeQty >= 1) {
-                  appendAlgoLog("Auto-Buy Early Surge Mover: " + inst.symbol + " (Score " + (tradeScore.longScore || tradeScore.score) + " | +" + pct.toFixed(2) + "% | VWAP Gap +" + vwapGapNow.toFixed(2) + "% | Book +" + Math.round(bookImbNow) + "%)", "BUY");
-                  executeOrder({ token, side: "BUY", quantity: surgeQty, type: "MARKET", price: ltpVal, isAuto: true, product: productType, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || "NSE" });
+                  const sRes = await fetch(API_BASE + "/api/ai/strategy-signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: inst.symbol, regime: "MOMENTUM_BREAKOUT", side: "BUY", ltp: ltpVal, marketRegime: liveMarketRegime, rsi14: ind?.rsi14, adx14: ind?.adx14, buySellImbalance: bookImbNow }) });
+                  const sData = await sRes.json();
+                  const sAiSc = Number(sData?.signal?.score ?? 0);
+                  const uiMinAi = Number(algoConfig.minAiSignalScore);
+                  if (!sData?.success || !sData?.signal || sData.signal.action === "NO_TRADE" || sData.signal.confidence === "LOW" || sAiSc < uiMinAi) {
+                    appendAlgoLog("AI Score Reject (Early Surge): " + inst.symbol + " (AI score=" + sAiSc + " < Min AI Score " + uiMinAi + ")", "INFO");
+                  } else {
+                    const vNote = sData.signal.llmVeto ? " | " + sData.signal.llmVeto.provider + ": " + sData.signal.llmVeto.reason : "";
+                    try { const mk = "stockvelo_last_ai_reason_v1"; const mp = JSON.parse(localStorage.getItem(mk) || "{}"); mp[inst.symbol] = "score=" + sAiSc + " conf=" + sData.signal.confidence + vNote; localStorage.setItem(mk, JSON.stringify(mp)); } catch {}
+                    appendAlgoLog("Auto-Buy Early Surge Mover: " + inst.symbol + " (Score " + (tradeScore.longScore || tradeScore.score) + " | +" + pct.toFixed(2) + "% | VWAP Gap +" + vwapGapNow.toFixed(2) + "% | Book +" + Math.round(bookImbNow) + "%)", "BUY");
+                    executeOrder({ token, side: "BUY", quantity: surgeQty, type: "MARKET", price: ltpVal, isAuto: true, product: productType, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol || inst.symbol, exchange: inst.exchange || "NSE" });
+                  }
                 }
               }
           }
