@@ -25,7 +25,7 @@ import axios from 'axios';
 import WebSocket from 'ws';
 
 // 1. Automated TOTP Generator
-function generateTOTP(base32Secret) {
+export function generateTOTP(base32Secret) {
   const cleaned = (base32Secret || '').replace(/[^A-Z2-7]/gi, '').toUpperCase();
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
@@ -252,6 +252,13 @@ export async function fetchSmartApiCandles(symbolToken, interval = "FIVE_MINUTE"
     },
   });
 
+      if (res?.data?.status === false && candleAttempt === 0) {
+        console.warn("[AngelCandles] Refreshing session after API response:", res.data.errorcode, res.data.message);
+        sharedRestSession = await getAngelSession(true);
+        activeToken = sharedRestSession.jwtToken;
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
       break;
     } catch (cErr) {
       if (candleAttempt === 0 && !explicitAuthToken && (cErr.response?.status === 401 || cErr.response?.status === 403)) {
