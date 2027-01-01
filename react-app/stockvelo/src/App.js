@@ -840,7 +840,7 @@ let reservedOpenCount = openPositions.length;
     try {
     const pos = openByToken.get(token);
 
-    if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { logSkip(token, null, "in-flight or cooldown"); return; }
+    if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { return; }
     const inst = instrumentByToken.get(token) || (pos ? { token, symbol: pos.symbol, fallbackPrice: pos.ltp || pos.avgPrice, tradable: true } : null);
     if (!liveTicks[token] || Number(liveTicks[token].ltp || 0) <= 0) { return; }
     if (!inst || !inst.tradable) { logSkip(token, null, "not in instrument list or not tradable"); return; }
@@ -1082,7 +1082,13 @@ let reservedOpenCount = openPositions.length;
           logSkip(token, inst.symbol, "blocked weak LONG in BEARISH market (needs >=+0.75%, >VWAP, EMA20>50, ADX>=22)");
           return;
         }
-        const signalRes = await fetch(API_BASE + "/api/ai/strategy-signal", {
+        if ((window.__svActiveAiCalls || 0) >= 3) {
+        inFlightTokensRef.current.delete(token);
+        cooldownUntilRef.current[token] = Date.now() + 4000;
+        return;
+      }
+      window.__svActiveAiCalls = (window.__svActiveAiCalls || 0) + 1;
+      const signalRes = await fetch(API_BASE + "/api/ai/strategy-signal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1099,6 +1105,7 @@ let reservedOpenCount = openPositions.length;
           }),
         });
         const signalData = await signalRes.json();
+        window.__svActiveAiCalls = Math.max(0, (window.__svActiveAiCalls || 1) - 1);
         if (signalData.success && signalData.signal) {
           const _aiSc = Number(signalData.signal.score ?? 0);
             const _minAiSc = Number(algoConfig.minAiSignalScore ?? 75);
@@ -1129,8 +1136,9 @@ let reservedOpenCount = openPositions.length;
           }
         }
       } catch (err) {
+        window.__svActiveAiCalls = Math.max(0, (window.__svActiveAiCalls || 1) - 1);
         console.error("AI strategy signal error:", (err?.message || String(err)));
-        appendAlgoLog("AI Signal Gate Error (" + inst.symbol + "): " + (err?.message || String(err)), "WARN"); return;
+        console.warn("AI Signal Gate transient error (" + inst.symbol + "):", (err?.message || String(err))); return;
       }
     }
 
