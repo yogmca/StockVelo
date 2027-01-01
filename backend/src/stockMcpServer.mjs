@@ -226,7 +226,7 @@ export function attachMcpAndAiBot(app, deps) {
       };
     },
 
-    async evaluate_strategy_entry({ symbol, regime, side, ltp, atrPct, vwapSpreadPct, rsi14, adx14, buySellImbalance, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig }) {
+    async evaluate_strategy_entry({ symbol, regime, side, ltp, vwap: clientVwap, ema20: clientEma20, ema50: clientEma50, clientScore, atrPct, vwapSpreadPct, rsi14, adx14, buySellImbalance, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig }) {
       const cfg = loadInstConfig(loadInstConfigFromEnv(), instConfig || {});
       const info = await tools.get_live_quote({ symbol });
       if (!info.found) {
@@ -268,11 +268,11 @@ export function attachMcpAndAiBot(app, deps) {
         }
       }
       const ltpVal = Number(ltp || info.quote?.ltp || closes[closes.length - 1] || 0);
-      const ema20 = closes.length >= 20 ? calcEma(closes, 20) : ltpVal;
-      const ema50 = closes.length >= 50 ? calcEma(closes, 50) : ema20;
+      const ema20 = closes.length >= 20 ? calcEma(closes, 20) : (Number(clientEma20) > 0 ? Number(clientEma20) : ltpVal);
+      const ema50 = closes.length >= 50 ? calcEma(closes, 50) : (Number(clientEma50) > 0 ? Number(clientEma50) : ema20);
       const rsi = closes.length >= 15 ? calcRsi(closes, 14) : (Number(rsi14) || 50);
       const adx = closes.length >= 15 && typeof tools.calcADX === "function" ? tools.calcADX(closes, 14) : (Number(adx14) || 20);
-      const vwap = info.quote?.vwap || ltpVal;
+      const vwap = Number(clientVwap) > 0 ? Number(clientVwap) : (info.quote?.vwap || ltpVal);
       const volRatio = info.quote?.volRatio ?? 1.0;
 
       /* ===== Institutional Money Signals (gracefully fetched if not provided) ===== */
@@ -364,8 +364,10 @@ export function attachMcpAndAiBot(app, deps) {
       if (regime === 'MEAN_REVERSION') {
         if (rsi <= 30 && side === 'BUY') { score += 20; reasons.push('Oversold RSI for mean reversion buy'); }
         else if (rsi >= 70 && side === 'SELL') { score += 20; reasons.push('Overbought RSI for mean reversion short'); }
-        else if (side === 'BUY' && rsi > 50) { score -= 15; reasons.push('RSI not oversold enough for mean reversion buy'); }
-        else if (side === 'SELL' && rsi < 50) { score -= 15; reasons.push('RSI not overbought enough for mean reversion short'); }
+        else if (side === 'BUY' && ltpVal > vwap && ltpVal > ema20) { score += 18; reasons.push('Momentum breakout above VWAP & EMA20 in sideways market'); }
+        else if (side === 'SELL' && ltpVal < vwap && ltpVal < ema20) { score += 18; reasons.push('Momentum breakdown below VWAP & EMA20 in sideways market'); }
+        else if (side === 'BUY' && rsi > 65) { score -= 10; reasons.push('RSI overextended for mean reversion buy'); }
+        else if (side === 'SELL' && rsi < 35) { score -= 10; reasons.push('RSI oversold for mean reversion short'); }
       } else {
         if (side === 'BUY' && ltpVal > vwap && ltpVal > ema20) { score += 20; reasons.push('Price above VWAP and EMA20 for trend buy'); }
         else if (side === 'SELL' && ltpVal < vwap && ltpVal < ema20) { score += 20; reasons.push('Price below VWAP and EMA20 for trend short'); }
@@ -1309,12 +1311,12 @@ res.status(500).json({ success: false, message: err.message });
 
   app.post('/api/ai/strategy-signal', async (req, res) => {
     try {
-      const { symbol, regime, side, ltp, vwap, niftyPct, buySellImbalance, algoConfig, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig } = req.body || {};
+      const { symbol, regime, side, ltp, vwap, ema20, ema50, clientScore, rsi14, adx14, niftyPct, buySellImbalance, algoConfig, marketRegime, currentPositions, deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig } = req.body || {};
       if (!symbol || !regime || !side || ltp == null) {
         return res.status(400).json({ success: false, message: 'symbol, regime, side, ltp required' });
       }
       const result = await tools.evaluate_strategy_entry({
-        symbol, regime, side, ltp: Number(ltp),
+        symbol, regime, side, ltp: Number(ltp), vwap, ema20, ema50, clientScore, rsi14, adx14, buySellImbalance,
         marketRegime: marketRegime || 'SIDEWAYS',
         currentPositions: currentPositions || [],
         deliveryPct, fiiHoldingPct, diiHoldingPct, promoterHoldingPct, rupeeTurnoverCr, instConfig,
