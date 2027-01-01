@@ -332,12 +332,14 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSe
     return saved > 0 ? saved : 20261230110000;
   })();
 
+  const _todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const _dedupedArchive = (() => {
     const out = [];
     const seenClose = new Map();
     for (const row of (closedArchive || [])) {
       const stamp = toSortableStamp(row);
-      if (tradingMode === "PAPER" && currentOnly && stamp > 0 && stamp < resetStamp) continue;
+      const _rowDay = String(row.closedDate || "").slice(0, 10);
+        if (tradingMode === "PAPER" && currentOnly && _rowDay && _rowDay !== _todayIst) continue;
       const key = String(row.symbol || "") + "_" + String(row.productType || "INTRADAY") + "_" + String(row.closedDate || "");
       const prev = seenClose.get(key);
       if (prev && stamp > 0 && Math.abs(stamp - prev.stamp) <= 500 && Math.abs(Number(row.avgPrice || 0) - prev.avgPrice) <= 2.5) {
@@ -367,10 +369,10 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSe
     });
     return mapped.reverse();
   })();
-  const _todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const _dayScopedList = currentOnly ? _normalizedFiltered.filter((r) => String(r.closedDate || "").startsWith(_todayIst)) : _normalizedFiltered;
+  const _dayScopedList = _normalizedFiltered;
   const _rawSum = _dayScopedList.reduce((s, c) => s + Number(c._tradePnL ?? c.realizedPnL ?? 0), 0);
-  const totalArchivedPnL = (tradingMode === "PAPER" && currentOnly && filterProduct === "ALL" && Number.isFinite(Number(liveSessionGross))) ? Number(liveSessionGross) : _rawSum;
+  const _isTodayView = tradingMode === "PAPER" && filterProduct === "ALL" && (currentOnly || filterDate === _todayIst);
+  const totalArchivedPnL = (_isTodayView && Number.isFinite(Number(liveSessionGross))) ? Number(liveSessionGross) : _rawSum;
 
   const pill = (active, onClick, label) => h("button", {
     onClick,
