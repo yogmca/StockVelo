@@ -557,7 +557,7 @@ const _liveT = (typeof liveTicksRef !== "undefined" && liveTicksRef?.current?.[S
   const ordAc = new AbortController(); const ordTid = setTimeout(() => ordAc.abort("Order request timed out after 30s"), 30000); const res = await fetch(API_BASE + '/api/orders', { signal: ordAc.signal,
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerTrade || 25000), maxTotalCapital: Number(algoConfig.maxTotalCapital || 150000), maxOpenPositions: Number(algoConfig.maxOpenPositions || 6) }),
+body: JSON.stringify({ mode: tradingMode, symbol: inst.symbol, exchange: inst.exchange || "NSE", tradingSymbol: inst.tradingSymbol || inst.symbol, token: String(inst.token), side, orderType: type, productType: product, quantity: Number(quantity), price: type === 'LIMIT' ? Number(price) : currentLtp, maxCapitalPerTrade: Number(algoConfig.maxCapitalPerStock || algoConfig.maxCapitalPerTrade || 25000), maxTotalCapital: Number(algoConfig.maxTotalCapital || 150000), maxOpenPositions: Number(algoConfig.maxOpenPositions || 6) }),
 });
 const data = await res.json();
 if (data.success) {
