@@ -395,7 +395,7 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSe
         pill(filterProduct === "ALL", () => setFilterProduct("ALL"), "All (" + (closedArchive || []).length + ")"),
         pill(filterProduct === "DELIVERY", () => setFilterProduct("DELIVERY"), "Delivery (" + (closedArchive || []).filter((c) => c.productType === "DELIVERY").length + ")"),
         pill(filterProduct === "INTRADAY", () => setFilterProduct("INTRADAY"), "Intraday (" + (closedArchive || []).filter((c) => c.productType === "INTRADAY").length + ")"),
-        tradingMode === "PAPER" && pill(currentOnly, () => setCurrentOnly((v) => !v), currentOnly ? "Current Session Only ✓" : "Include Pre-Reset"),
+        tradingMode === "PAPER" && pill(currentOnly, () => { setCurrentOnly((v) => !v); setFilterDate("ALL"); }, currentOnly ? "Current Session Only ✓" : "Include Pre-Reset"),
         h("select", {
           value: filterDate,
           onChange: (e) => setFilterDate(e.target.value),
@@ -425,7 +425,7 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSe
         const gst = (brok + exch + sebi) * 0.18;
         return Number((brok + stt + exch + sebi + stamp + gst).toFixed(2));
       };
-      const estCharges = (tradingMode === "PAPER" && currentOnly && filterProduct === "ALL" && Number(liveSessionCharges) > 0)
+      const estCharges = (_isTodayView && Number(liveSessionCharges) > 0)
         ? Number(liveSessionCharges)
         : filtered.reduce((s, pos) => s + calcAngelRoundTrip(pos), 0);
       const netArchivedPnL = totalArchivedPnL - estCharges;
