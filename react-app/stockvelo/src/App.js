@@ -964,6 +964,8 @@ let reservedOpenCount = openPositions.length;
       pos,
       marketRegime: liveMarketRegime,
       canShort: Boolean(algoConfig.allowShortSell) && productType === 'INTRADAY',
+      niftyPct: liveNiftyPct,
+      aiBrain,
     });
     const _isMcxInst = String(inst?.exchange || "").toUpperCase() === "MCX";
       const _istPre = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
@@ -1484,7 +1486,9 @@ let reservedOpenCount = openPositions.length;
       if (info?.exchange) exchangeByToken[t] = info.exchange;
     });
     try {
-      const res = await fetch(API_BASE + "/api/market/candles/seed", {
+      if (window.__svSeedingCandles) return;
+    window.__svSeedingCandles = true;
+    const res = await fetch(API_BASE + "/api/market/candles/seed", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(angelAuthToken ? { "x-angel-token": angelAuthToken } : {}) },
         body: JSON.stringify({ tokens: unseeded, exchangeByToken }),
@@ -1494,7 +1498,7 @@ let reservedOpenCount = openPositions.length;
         Object.entries(data.historyMap).forEach(([tok, closes]) => {
           seededTokensRef.current.add(String(tok));
           if (Array.isArray(closes) && closes.length > 0) {
-            const existing = priceHistoryRef.current[token] || [];
+            const existing = priceHistoryRef.current[tok] || [];
             priceHistoryRef.current[tok] = [...closes, ...existing].slice(-50);
           }
         });
@@ -1503,6 +1507,8 @@ let reservedOpenCount = openPositions.length;
       }
     } catch (err) {
       console.error("Candle seed error:", (err?.message || String(err)));
+    } finally {
+      window.__svSeedingCandles = false;
     }
   }, [angelAuthToken, appendAlgoLog, instrumentByToken]);
 

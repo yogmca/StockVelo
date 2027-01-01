@@ -1114,7 +1114,7 @@ app.post("/api/market/candles/seed", async (req, res) => {
     if (Date.now() < candleSeedCooldownUntil) {
       return res.json({ success: true, seededCount: 0, historyMap: {}, rateLimited: true });
     }
-    const tokens = Array.isArray(req.body?.tokens) ? req.body.tokens.slice(0, 8) : [];
+    const tokens = Array.isArray(req.body?.tokens) ? req.body.tokens.slice(0, 15) : [];
     const userToken = req.headers["x-angel-token"] || null;
     const historyMap = {};
     let rateLimited = false;
@@ -1124,11 +1124,14 @@ app.post("/api/market/candles/seed", async (req, res) => {
       if (!tok || tok === "99926000" || tok === "99926009") continue;
       try {
         const exch = req.body?.exchangeByToken?.[tok] || "NSE";
-        const candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, userToken, exch);
-        if (candles.length > 0) {
+        let candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, userToken, exch);
+        if ((!candles || candles.length === 0) && userToken) {
+          candles = await fetchSmartApiCandles(tok, "FIVE_MINUTE", 50, null, exch);
+        }
+        if (Array.isArray(candles) && candles.length > 0) {
           historyMap[tok] = candles.map((c) => c.close);
         }
-        await new Promise((r) => setTimeout(r, 650));
+        await new Promise((r) => setTimeout(r, 380));
       } catch (err) {
         const status = err.response?.status;
         if (status === 403 || status === 429 || String(err.message).includes("403") || String(err.message).includes("429")) {
