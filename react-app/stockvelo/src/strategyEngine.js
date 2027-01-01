@@ -280,6 +280,10 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
 
 // ===== Professional Institutional Stock Scoring System (Long vs Short Probability) =====
 export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config = {}, ind, tick, pos, marketRegime = "SIDEWAYS", canShort = false, niftyPct = 0, aiBrain = null }) {
+  const _rawSym = String(tick?.symbol || "").toUpperCase();
+  if (/(BEES|IETF|ETF|CASE|SML250|NIFTY|SENSEX|MIDCAP|SMALLCAP|LIQUID)/i.test(_rawSym)) {
+    return { score: 0, longScore: 0, shortScore: 0, preferredSide: "LONG", confidence: "LOW", shouldTrade: false, reason: "ETF/Index excluded", reasons: ["ETF/Index excluded"], vwapSpreadPct: 0, isDailyTrendExhausted: false };
+  }
   const { ltp, ema20, ema50, rsi14, adx14, atr14, bb, vwap } = ind;
   const imbalance = Number(tick?.buySellImbalance ?? 0);
   const volume = Number(tick?.volume ?? 0);
@@ -344,8 +348,10 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
   if (isMcxSym && mcxTriplePts > 0 && ltp > vwap && ema20 > ema50 && rangePos >= 0.85) { longScore += mcxTriplePts; longReasons.push("MCX triple alignment +" + mcxTriplePts); }
   if(imbalance>=30){longScore+=10;longReasons.push("Heavy book");}else if(imbalance<=-30){shortScore+=10;shortReasons.push("Heavy book");}
   // 5. Momentum, Volume Surge & ADX Confirmation
-  if (pctChange >= 0.6) { longScore += 10; longReasons.push("Up +" + pctChange.toFixed(1) + "%"); }
-  if (pctChange <= -0.6) { shortScore += 10; shortReasons.push("Down " + pctChange.toFixed(1) + "%"); }
+  if (pctChange >= 0.6) { longScore += 14; longReasons.push("Up +" + pctChange.toFixed(1) + "%"); }
+  if (pctChange <= -0.6) { shortScore += 14; shortReasons.push("Down " + pctChange.toFixed(1) + "%"); }
+  if (emaAlignment === 1 && imbalance >= 8) { longScore += 4; }
+  if (emaAlignment === -1 && imbalance <= -8) { shortScore += 4; }
   if (adx14 >= 25) { longScore += 12; shortScore += 12; longReasons.push("Strong ADX " + adx14.toFixed(0)); shortReasons.push("Strong ADX " + adx14.toFixed(0)); }
   else if (adx14 >= 20) { longScore += 10; shortScore += 10; longReasons.push("Trend ADX " + adx14.toFixed(0)); shortReasons.push("Trend ADX " + adx14.toFixed(0)); }
   if (volRatio >= 1.4) { longScore += 10; shortScore += 10; longReasons.push("High volume"); shortReasons.push("High volume"); }
