@@ -1041,6 +1041,15 @@ let reservedOpenCount = openPositions.length;
         if (_dayRangePct < _minRangePct) { logSkip(token, inst.symbol, "low intraday range chop (day range " + _dayRangePct.toFixed(2) + "% < UI Hard Stop " + _minRangePct.toFixed(2) + "%)"); return; }
       }
       const finalSig = _synSig; if (!finalSig) { logSkip(token, inst.symbol, "no strategy signal"); return; }
+      if (finalSig.isExit && pos && String(pos.productType || productType).toUpperCase() === "DELIVERY" && pos.avgPrice > 0) {
+        const _delivPnlPct = pos.netQty > 0
+          ? ((ind.ltp - pos.avgPrice) / pos.avgPrice) * 100
+          : ((pos.avgPrice - ind.ltp) / pos.avgPrice) * 100;
+        if (_delivPnlPct > -0.50 && _delivPnlPct < 0.65) {
+          logSkip(token, inst.symbol, "holding DELIVERY position (P&L " + (_delivPnlPct >= 0 ? "+" : "") + _delivPnlPct.toFixed(2) + "% inside swing buffer -0.50%..+0.65%)");
+          return;
+        }
+      }
       if (!finalSig.isExit && !pos) {
         if ((entryLockUntilRef.current[token] || 0) > Date.now()) { return; }
         if (finalSig.action === "BUY" && Number(tradeScore.longScore) < _minRequiredScore) { logSkip(token, inst.symbol, "long institutional score reject (L:" + tradeScore.longScore + " < " + _minRequiredScore + ")"); return; }
