@@ -173,6 +173,7 @@ export function PositionsTab({
   tradingMode, positions, openPositions, squareOffAll, executeOrder,
   totalHoldingsCurrent, totalIntradayExposure, totalUnrealizedPnL, totalRealizedPnL, totalPnL,
 }) {
+  const [squaringTokenMap, setSquaringTokenMap] = React.useState({});
   const [filterProduct, setFilterProduct] = useState("ALL");
 
   const filteredPositions = openPositions.filter((p) =>
@@ -280,8 +281,8 @@ export function PositionsTab({
               )
             ),
             pos.netQty !== 0 && h("button", {
-              onClick: () => executeOrder({ token: pos.token, side: pos.netQty > 0 ? "SELL" : "BUY", quantity: Math.abs(pos.netQty), product: pos.productType })
-            }, "Square Off")
+              disabled: Boolean(squaringTokenMap[pos.token]), onClick: async () => { if (squaringTokenMap[pos.token]) return; setSquaringTokenMap((m) => ({ ...m, [pos.token]: true })); try { await executeOrder({ token: pos.token, side: pos.netQty > 0 ? "SELL" : "BUY", quantity: Math.abs(pos.netQty), product: pos.productType }); } finally { setSquaringTokenMap((m) => ({ ...m, [pos.token]: false })); } }
+            }, squaringTokenMap[pos.token] ? "Squaring Off..." : "Square Off")
           );
         })
   );
