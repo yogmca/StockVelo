@@ -367,7 +367,9 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSe
     });
     return mapped.reverse();
   })();
-  const _rawSum = _normalizedFiltered.reduce((s, c) => s + Number(c._tradePnL ?? c.realizedPnL ?? 0), 0);
+  const _todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const _dayScopedList = currentOnly ? _normalizedFiltered.filter((r) => String(r.closedDate || "").startsWith(_todayIst)) : _normalizedFiltered;
+  const _rawSum = _dayScopedList.reduce((s, c) => s + Number(c._tradePnL ?? c.realizedPnL ?? 0), 0);
   const totalArchivedPnL = (tradingMode === "PAPER" && currentOnly && filterProduct === "ALL" && Number.isFinite(Number(liveSessionGross))) ? Number(liveSessionGross) : _rawSum;
 
   const pill = (active, onClick, label) => h("button", {
@@ -442,7 +444,7 @@ export function BackupTab({ tradingMode, closedArchive, liveSessionGross, liveSe
     })(),
     filtered.length === 0
       ? h("p", { style: { color: "#666" } }, "No closed or squared-off positions archived for this filter yet.")
-      : _normalizedFiltered.map((pos, idx) => {
+      : _dayScopedList.map((pos, idx) => {
           const isIntraday = pos.productType === "INTRADAY";
           const pnl = Number(pos.realizedPnL || 0);
           return h("div", {
