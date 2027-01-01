@@ -264,6 +264,15 @@ export function evaluateStrategySignal({ strategyType, productType, config, ind,
         reason: 'High-conviction momentum BUY (' + pctChange.toFixed(2) + '% | RSI=' + rsi14.toFixed(1) + ' | Imb=+' + imbalance.toFixed(1) + '% | ATR=' + atrPct.toFixed(2) + '%)',
       };
     }
+    const shortRsiOk = rsi14 >= 30 && rsi14 <= 48;
+    const strongBreakdown = pctChange <= -0.5 && imbalance <= -12 && ltp < vwap * 0.998 && ema20 < ema50;
+    if (canShort && !isEtfOrIndex && shortRsiOk && strongBreakdown && enoughVolatility) {
+      return {
+        action: 'SELL',
+        isExit: false,
+        reason: 'High-conviction breakdown SHORT (' + pctChange.toFixed(2) + '% | RSI=' + rsi14.toFixed(1) + ' | Imb=' + imbalance.toFixed(1) + '% | ATR=' + atrPct.toFixed(2) + '%)',
+      };
+    }
   }
 
   return null;
@@ -301,11 +310,11 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
     if (adx14 < 20) { longScore += 6; shortScore += 6; }
   }
     {
-      if (ltp > vwap && vwapSpreadPct >= 0.2 && vwapSpreadPct <= 1.8) { longScore += 16; longReasons.push("Clean above VWAP +" + vwapSpreadPct.toFixed(1) + "%"); }
+      if (ltp > vwap && vwapSpreadPct >= 0.15 && vwapSpreadPct <= 2.0) { longScore += 18; longReasons.push("Clean above VWAP +" + vwapSpreadPct.toFixed(1) + "%"); }
     else if (vwapSpreadPct > 2.2) { longScore -= 10; shortScore += 10; shortReasons.push("Extended +" + vwapSpreadPct.toFixed(1) + "% vs VWAP"); }
     if (ltp > ema20 && emaAlignment === 1) { longScore += 10; longReasons.push("Bullish EMA"); }
 
-    if (ltp < vwap && vwapSpreadPct <= -0.2 && vwapSpreadPct >= -1.8) { shortScore += 16; shortReasons.push("Clean below VWAP " + vwapSpreadPct.toFixed(1) + "%"); }
+    if (ltp < vwap && vwapSpreadPct <= -0.15 && vwapSpreadPct >= -2.0) { shortScore += 18; shortReasons.push("Clean below VWAP " + vwapSpreadPct.toFixed(1) + "%"); }
     else if (vwapSpreadPct < -2.2) { shortScore -= 10; longScore += 10; longReasons.push("Oversold vs VWAP " + vwapSpreadPct.toFixed(1) + "%"); }
     if (ltp < ema20 && emaAlignment === -1) { shortScore += 10; shortReasons.push("Bearish EMA"); }
   }
@@ -318,15 +327,15 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
 
   // 3. Intraday High/Low Range Position (Breakout vs Breakdown Confirmation)
   if (dayRange > 0) {
-    if (rangePos >= 0.78) { longScore += 10; longReasons.push("Near day high (" + (rangePos * 100).toFixed(0) + "%)"); }
+    if (rangePos >= 0.78) { longScore += 12; longReasons.push("Near day high (" + (rangePos * 100).toFixed(0) + "%)"); }
     else if (rangePos <= 0.22 && strategyType !== "MEAN_REVERSION") { longScore -= 8; }
-    if (rangePos <= 0.22) { shortScore += 10; shortReasons.push("Near day low (" + (rangePos * 100).toFixed(0) + "%)"); }
+    if (rangePos <= 0.22) { shortScore += 12; shortReasons.push("Near day low (" + (rangePos * 100).toFixed(0) + "%)"); }
     else if (rangePos >= 0.78 && strategyType !== "MEAN_REVERSION") { shortScore -= 8; }
   }
 
   // 4. Relative Strength vs NIFTY Index
-  if (relStrength >= 0.5) { longScore += 10; longReasons.push("Outperforming NIFTY +" + relStrength.toFixed(1) + "%"); }
-  if (relStrength <= -0.5) { shortScore += 10; shortReasons.push("Underperforming NIFTY " + relStrength.toFixed(1) + "%"); }
+  if (relStrength >= 0.5) { longScore += 12; longReasons.push("Outperforming NIFTY +" + relStrength.toFixed(1) + "%"); }
+  if (relStrength <= -0.5) { shortScore += 12; shortReasons.push("Underperforming NIFTY " + relStrength.toFixed(1) + "%"); }
 
   const isMcxSym=/^(GOLD|SILVER|CRUDEOIL|NATURALGAS|COPPER|ZINC|ALUMINIUM|LEAD)/i.test(String(tick?.symbol||""));const maxDayTrendPct=isMcxSym?Number(config.maxMcxTrendPct):Number(config.maxNseTrendPct);const estDailyRangePct=atrPct>0?Math.max(maxDayTrendPct,atrPct*4.5):maxDayTrendPct;const isDailyTrendExhausted=String(productType||"INTRADAY").toUpperCase()==="INTRADAY"&&strategyType!=="MEAN_REVERSION"&&(Math.abs(pctChange)>=maxDayTrendPct);if(isDailyTrendExhausted){if(pctChange>0){longScore-=10;longReasons.push("Extended day trend +"+pctChange.toFixed(1)+"%");}if(pctChange<0){shortScore-=10;shortReasons.push("Extended day drop "+pctChange.toFixed(1)+"%");}}
   if(!isMcxSym&&Number(tick?.volume||0)>0){longScore+=14;shortScore+=14;}if(isMcxSym&&(Number(tick?.volume||0)>0||Math.abs(imbalance)>=25)){longScore+=12;shortScore+=12;longReasons.push("MCX liquidity");shortReasons.push("MCX liquidity");}
