@@ -839,6 +839,12 @@ let reservedOpenCount = openPositions.length;
   const evaluateTokenWorker = async (token) => {
     try {
     const pos = openByToken.get(token);
+    if (!pos) {
+      if (!window.__svLastTokenEval) window.__svLastTokenEval = {};
+      const _nowEval = Date.now();
+      if (_nowEval - (window.__svLastTokenEval[token] || 0) < 3000) return;
+      window.__svLastTokenEval[token] = _nowEval;
+    }
 
     if (!pos && (stoppedOutTodayRef.current.has(token) || inFlightTokensRef.current.has(token) || (cooldownUntilRef.current[token] || 0) > now)) { return; }
     const inst = instrumentByToken.get(token) || (pos ? { token, symbol: pos.symbol, fallbackPrice: pos.ltp || pos.avgPrice, tradable: true } : null);
