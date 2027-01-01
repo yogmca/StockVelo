@@ -343,8 +343,10 @@ export function scoreTradeSetup({ strategyType, productType = "INTRADAY", config
   else if (volRatio < 0.7) { longScore -= 6; shortScore -= 6; }
 
   // 6. Volatility & Historical Symbol Win-Rate Memory
-  if (atrPct >= 0.8 && atrPct <= 3.2) { longScore += 10; shortScore += 10; }
-  else if (atrPct > 0 && atrPct < 0.8) { longScore += 3; shortScore += 3; }
+  const _effRangePct = dayRange > 0 && ltp > 0 ? Math.max(atrPct, (dayRange / ltp) * 100) : atrPct;
+  const _minVolFloor = Number(config?.stopLossPct || 0);
+  if (_effRangePct >= _minVolFloor && _effRangePct > 0) { longScore += 10; shortScore += 10; }
+  else if (_effRangePct > 0) { longScore += 3; shortScore += 3; }
   if (netQty === 0) { longScore += 6; shortScore += 6; }
 
   const symKey = String(tick?.symbol || "").toUpperCase();
