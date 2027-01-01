@@ -990,7 +990,7 @@ let reservedOpenCount = openPositions.length;
           if (!recentSame) {
             const extEntry = { id: String(now) + "_" + inst.symbol, time: new Date().toLocaleTimeString(), ts: now, type: pct > 0 ? "BUY" : "SELL", category: "EXTREME", symbol: inst.symbol, message: extMsg };
             localStorage.setItem(key, JSON.stringify([extEntry, ...existing].slice(0, 500)));
-            appendAlgoLog(extMsg, pct > 0 ? "BUY" : "SELL");
+            appendAlgoLog(extMsg, "INFO");
               const minVwapGap = Number(algoConfig.hardStopLossPct || 0.95);
               const minSurgeScore = Number(algoConfig.minNseScore || 70);
               const maxSurgeCap = Number(algoConfig.maxNseTrendPct || 4) * 2.5;
