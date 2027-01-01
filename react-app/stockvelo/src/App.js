@@ -865,7 +865,7 @@ let reservedOpenCount = openPositions.length;
       const gainPct = pos.netQty > 0
         ? ((checkLtp - pos.avgPrice) / pos.avgPrice) * 100
         : ((pos.avgPrice - checkLtp) / pos.avgPrice) * 100;
-      const hardTpPct = Number(algoConfig.takeProfitPct || 2.5);
+      const hardTpPct = Number(algoConfig.takeProfitPct);
       if (hardTpPct > 0 && gainPct >= hardTpPct && !inFlightTokensRef.current.has(token)) {
         const _tpTok = String(pos.token);
         if (inFlightTokensRef.current.has(_tpTok) || (exitLockUntilRef.current[_tpTok] || 0) > Date.now()) {
