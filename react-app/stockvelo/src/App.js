@@ -862,6 +862,37 @@ let reservedOpenCount = openPositions.length;
     const checkLtp = Number(liveTicks[token]?.ltp || pos?.ltp || ind.ltp || 0);
     if (pos && pos.netQty !== 0 && pos.avgPrice > 0 && checkLtp > 0) {
       const hardSlPct = Number(algoConfig.hardStopLossPct || 0.75);
+      const gainPct = pos.netQty > 0
+        ? ((checkLtp - pos.avgPrice) / pos.avgPrice) * 100
+        : ((pos.avgPrice - checkLtp) / pos.avgPrice) * 100;
+      const hardTpPct = Number(algoConfig.takeProfitPct || 2.5);
+      if (hardTpPct > 0 && gainPct >= hardTpPct && !inFlightTokensRef.current.has(token)) {
+        const _tpTok = String(pos.token);
+        if (inFlightTokensRef.current.has(_tpTok) || (exitLockUntilRef.current[_tpTok] || 0) > Date.now()) {
+          return;
+        }
+        inFlightTokensRef.current.add(_tpTok);
+        exitLockUntilRef.current[_tpTok] = Date.now() + 15000;
+        inFlightTokensRef.current.add(token);
+        const exitSide = pos.netQty > 0 ? "SELL" : "BUY";
+        const exitQty = Math.abs(pos.netQty);
+        appendAlgoLog("TAKE-PROFIT TARGET HIT: " + exitSide + " " + exitQty + " " + inst.symbol + " @ ₹" + checkLtp.toFixed(2) + " (gain +" + gainPct.toFixed(2) + "% >= " + hardTpPct + "%)", exitSide);
+        try {
+          const execOk = await executeOrder({ token, side: exitSide, quantity: exitQty, price: checkLtp, symbol: inst.symbol, tradingSymbol: inst.tradingSymbol, exchange: inst.exchange || "NSE", product: pos.productType || productType, isExit: true, isAuto: true });
+          inFlightTokensRef.current.delete(_tpTok);
+          if (execOk) {
+            const realized = pos.netQty > 0 ? (checkLtp - pos.avgPrice) * exitQty : (pos.avgPrice - checkLtp) * exitQty;
+            consecutiveLossRef.current = 0;
+            setAiBrain((prevBrain) => recordTradeOutcome(prevBrain, { strategyMode: strategyType, symbol: inst.symbol, regime: activeRegimeByTokenRef.current[token] || strategyType, realizedPnL: realized, reason: "Hard Take-Profit Target" }));
+            delete peakPriceByTokenRef.current[token];
+          } else {
+            cooldownUntilRef.current[token] = Date.now() + 15000;
+          }
+        } finally {
+          inFlightTokensRef.current.delete(token);
+        }
+        return;
+      }
       const lossPct = pos.netQty > 0
         ? ((pos.avgPrice - checkLtp) / pos.avgPrice) * 100
         : ((checkLtp - pos.avgPrice) / pos.avgPrice) * 100;
