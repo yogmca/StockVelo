@@ -127,7 +127,7 @@ export default function StockResearchModal({ stock, onClose }) {
         h('div', { style: { flex: 1, minWidth: 110, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, padding: 8 } },
           h('div', { style: { fontSize: 10, color: '#64748b' } }, 'Support / Resistance'),
           h('div', { style: { fontSize: 13, fontWeight: 700, color: '#0f172a' } }, '₹' + bbLower.toFixed(2) + ' / ₹' + bbUpper.toFixed(2))
-        )
+        ),
       h('div', { style: { marginBottom: 12 } },
         h('div', { style: { fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 6 } }, 'OHLC Candlestick Chart (' + (interval === 'ONE_DAY' ? '1D' : interval) + ')'),
         h('svg', { viewBox: '0 0 ' + W + ' ' + H, style: { width: '100%', height: 'auto', display: 'block', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 6 } },
@@ -171,7 +171,6 @@ export default function StockResearchModal({ stock, onClose }) {
         h('button', { onClick: onClose, style: { border: '1px solid #cbd5e1', background: '#f8fafc', borderRadius: 6, padding: '6px 14px', cursor: 'pointer', fontWeight: 600 } }, 'Close Research')
       )
     )
+  )
   );
 }
-
-      ),
