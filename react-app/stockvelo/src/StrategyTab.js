@@ -644,7 +644,7 @@ export default function StrategyTab({ orders = [],
                   )
             )
       );
-    })()
+    })(),
     selectedResearchStock && h(StockResearchModal, { stock: selectedResearchStock, onClose: () => setSelectedResearchStock(null) })
   );
 }
