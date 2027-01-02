@@ -1276,6 +1276,39 @@ res.status(500).json({ success: false, message: err.message });
   }
 
   // ===== NEW: AI Strategy Signal API Routes =====
+  app.get('/api/market/stock-research', async (req, res) => {
+    try {
+      const symbol = String(req.query.symbol || '').trim().toUpperCase();
+      let token = String(req.query.token || '').trim();
+      let exchange = String(req.query.exchange || 'NSE').trim().toUpperCase();
+      const interval = ['FIVE_MINUTE','FIFTEEN_MINUTE','ONE_DAY'].includes(String(req.query.interval)) ? String(req.query.interval) : 'ONE_DAY';
+      if (!token && symbol) {
+        const info = await tools.get_live_quote({ symbol });
+        if (info && info.found) { token = String(info.token); exchange = String(info.exchange || exchange); }
+      }
+      if (!global._researchCache) global._researchCache = new Map();
+      const cKey = token + '_' + interval;
+      const hit = global._researchCache.get(cKey);
+      let candles = [];
+      if (hit && (Date.now() - hit.ts) < 60000) { candles = hit.candles; }
+      else if (token) {
+        candles = await fetchSmartApiCandles(token, interval, 60, null, exchange);
+        if (Array.isArray(candles) && candles.length > 0) global._researchCache.set(cKey, { ts: Date.now(), candles });
+      }
+      let institutional = null;
+      if (symbol && exchange !== 'MCX') {
+        const [delivery, holding] = await Promise.all([
+          tools.get_delivery_percentage({ symbol }).catch(() => null),
+          tools.get_institutional_holding({ symbol }).catch(() => null),
+        ]);
+        institutional = { deliveryPct: delivery && delivery.found ? delivery.deliveryPct : null, fiiHoldingPct: holding && holding.found ? holding.fiiHoldingPct : null, diiHoldingPct: holding && holding.found ? holding.diiHoldingPct : null, promoterHoldingPct: holding && holding.found ? holding.promoterHoldingPct : null };
+      }
+      res.json({ success: true, symbol, token, exchange, interval, candles, institutional });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
   app.post('/api/ai/strategy-audit', async (req, res) => {
     try {
       const { brainStats, topVetoes, recentFills } = req.body || {};

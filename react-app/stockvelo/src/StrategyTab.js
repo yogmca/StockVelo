@@ -1,6 +1,7 @@
 import { API_BASE } from './config';
 import React, { useState, useEffect } from 'react';
 import { computeIndicators } from './strategyEngine';
+import StockResearchModal from './StockResearchModal';
 const h = React.createElement;
 
 export default function StrategyTab({ orders = [],
@@ -25,6 +26,7 @@ export default function StrategyTab({ orders = [],
   const [scanSearch, setScanSearch] = useState('');
   const [dbScanData, setDbScanData] = useState({ rows: [], total: 0, totalPages: 1, tradingDate: '' });
   const [scanLoading, setScanLoading] = useState(false);
+  const [selectedResearchStock, setSelectedResearchStock] = useState(null);
 
   const fetchDbScanner = async (p = scanPage, lim = scanLimit, q = scanSearch, signal) => {
     setScanLoading(true);
@@ -422,7 +424,7 @@ export default function StrategyTab({ orders = [],
                     const adx14 = liveInd ? liveInd.adx14 : row.adx14;
                     const bbLower = liveInd ? liveInd.bb.lower : row.bbLower;
                     const bbUpper = liveInd ? liveInd.bb.upper : row.bbUpper;
-                    return h('tr', { key: row.token || row._id, style: { borderBottom: '1px solid #eee' } },
+                    return h('tr', { key: row.token || row._id, onClick: () => setSelectedResearchStock({ symbol: row.symbol, token: row.token, exchange: instrumentByToken.get(row.token)?.exchange || 'NSE', ltp, vwap, ema20, ema50, rsi14, adx14, bbLower, bbUpper, fallbackCloses: priceHistoryRef.current[row.token] || [] }), title: 'Click to view candlestick chart & investment metrics', style: { borderBottom: '1px solid #eee', cursor: 'pointer' } },
                       h('td', { style: { padding: 6 } }, h('strong', null, row.symbol)),
                       h('td', { style: { padding: 6 } }, '₹' + Number(ltp).toFixed(2)),
                       h('td', { style: { padding: 6 } }, '₹' + Number(vwap).toFixed(2)),
@@ -436,7 +438,7 @@ export default function StrategyTab({ orders = [],
                     const inst = instrumentByToken.get(token);
                     if (!inst) return null;
                     const ind = computeIndicators(priceHistoryRef.current[token] || [], liveTicks[token], inst.fallbackPrice);
-                    return h('tr', { key: token, style: { borderBottom: '1px solid #eee' } },
+                    return h('tr', { key: token, onClick: () => setSelectedResearchStock({ symbol: inst.symbol, token, exchange: inst.exchange || 'NSE', ltp: ind.ltp, vwap: ind.vwap, ema20: ind.ema20, ema50: ind.ema50, rsi14: ind.rsi14, adx14: ind.adx14, bbLower: ind.bb.lower, bbUpper: ind.bb.upper, fallbackCloses: priceHistoryRef.current[token] || [] }), title: 'Click to view candlestick chart & investment metrics', style: { borderBottom: '1px solid #eee', cursor: 'pointer' } },
                       h('td', { style: { padding: 6 } }, h('strong', null, inst.symbol)),
                       h('td', { style: { padding: 6 } }, '₹' + ind.ltp.toFixed(2)),
                       h('td', { style: { padding: 6 } }, '₹' + ind.vwap.toFixed(2)),
@@ -643,5 +645,6 @@ export default function StrategyTab({ orders = [],
             )
       );
     })()
+    selectedResearchStock && h(StockResearchModal, { stock: selectedResearchStock, onClose: () => setSelectedResearchStock(null) })
   );
 }
