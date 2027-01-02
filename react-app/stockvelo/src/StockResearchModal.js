@@ -93,7 +93,7 @@ export default function StockResearchModal({ stock, onClose }) {
   minP -= padRange; maxP += padRange;
   const yOf = (price) => PAD_T + ((maxP - price) / (maxP - minP)) * plotH;
 
-  const activeCandle = (hoverIdx !== null && candles[hoverIdx]) ? candles[hoverIdx] : (candles[candles.length - 1] || {});
+  const activeCandle = candles.length > 0 ? ((hoverIdx !== null && candles[hoverIdx]) || candles[candles.length - 1]) : { open: ltp, high: ltp, low: ltp, close: ltp };
 
   return h('div', {
     onClick: onClose,
@@ -136,14 +136,14 @@ export default function StockResearchModal({ stock, onClose }) {
             const cx = PAD_L + idx * step;
             const isUp = c.close >= c.open;
             const color = isUp ? '#22c55e' : '#ef4444';
-            const yHigh = yOf(c.high), yLow = yOf(c.low);
-            const yOpen = yOf(c.open), yClose = yOf(c.close);
+            const yHigh = yOf(c.high || 0), yLow = yOf(c.low || 0);
+            const yOpen = yOf(c.open || 0), yClose = yOf(c.close || 0);
             const bodyTop = Math.min(yOpen, yClose), bodyBottom = Math.max(yOpen, yClose);
             const bodyH = Math.max(1.5, bodyBottom - bodyTop);
             return h('g', { key: idx, onMouseEnter: () => setHoverIdx(idx), onMouseLeave: () => setHoverIdx(null), style: { cursor: 'crosshair' } },
-              h('line', { x1: cx, y1: yHigh, x2: cx, y2: yLow, stroke: color, strokeWidth: 1 }),
+              h('line', { x1: cx, y1: yOf(c.high || 0), x2: cx, y2: yOf(c.low || 0), stroke: color, strokeWidth: 1 }),
               h('rect', { x: cx - 3, y: bodyTop, width: 6, height: bodyH, fill: color, rx: 1 }),
-              h('text', { x: W - PAD_R + 4, y: yClose + 3, fill: color, fontSize: 9, fontWeight: 600, textAnchor: 'start' }, c.close.toFixed(2))
+              h('text', { x: W - PAD_R + 4, y: yClose + 3, fill: color, fontSize: 9, fontWeight: 600, textAnchor: 'start' }, (c.close || 0).toFixed(2))
             );
           }),
           (vwap > 0 && vwap >= minP && vwap <= maxP) && h('line', { x1: PAD_L, y1: yOf(vwap), x2: W - PAD_R, y2: yOf(vwap), stroke: '#38bdf8', strokeWidth: 1, strokeDasharray: '4 3' }),
